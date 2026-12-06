@@ -31,6 +31,15 @@ func init() {
 
 // native is the text this client adds; each entry is {zh, en}.
 var native = map[string][2]string{
+	// Keep USB-only guidance when refreshing strings from the Bluetooth-capable desktop app.
+	"tools_lead":           {"用数据线完成安装、备份和恢复。需要蓝牙的功能请使用安卓 App。", "Install, back up and restore with a USB cable. Use the Android app for features that need Bluetooth."},
+	"dev_lead":             {"用数据线把 AI Passport 接到电脑上，就能安装玩法、备份和恢复出厂。", "Connect AI Passport to this computer with a USB cable to install plays, back it up or restore it."},
+	"ble_title":            {"蓝牙", "Bluetooth"},
+	"ble_lead":             {"无线安装、蓝牙配网和编辑通行证需要用蓝牙连接设备。桌面版暂不支持蓝牙，请先用安卓 App；用数据线能做的事在「工具」页。", "Wireless install, Bluetooth Wi-Fi setup and editing the Passport need a Bluetooth connection. The desktop app doesn't support Bluetooth yet, so use the Android app for these. Everything you can do with a cable is on the Tools tab."},
+	"t_edit_passport_sub":  {"需要用蓝牙连接，请在安卓 App 的「设备」页编辑。", "Needs Bluetooth. Edit it on the Device tab of the Android app."},
+	"t_installer_sub":      {"用数据线装一次，之后就能用手机无线安装玩法。", "Install it once with a USB cable, then install plays from your phone wirelessly."},
+	"t_installer_wifi_sub": {"需要蓝牙：设备进入安装模式后，在安卓 App 的「设备」页连接它再设置 Wi-Fi。", "Needs Bluetooth. When the device is in install mode, connect to it on the Device tab of the Android app and set up Wi-Fi."},
+	"t_blufi_sub":          {"需要蓝牙：设备菜单里打开「BLUFI Setup」后，在安卓 App 里把 Wi-Fi 名称和密码发给设备。", "Needs Bluetooth. Open \"BLUFI Setup\" in the device menu, then send the Wi-Fi name and password from the Android app."},
 	"app_title":            {"AI Passport", "AI Passport"},
 	"edition":              {"Windows 7 版", "Windows 7 edition"},
 	"col_name":             {"玩法", "App"},
