@@ -161,6 +161,17 @@ func (d *flashDialog) scan(force bool) {
 }
 
 func (d *flashDialog) setPorts(ports []device.Port) {
+	// Conflicting USB identities must never be offered as a usable COM port.
+	hasConflict := false
+	selectable := make([]device.Port, 0, len(ports))
+	for _, p := range ports {
+		if p.Conflict {
+			hasConflict = true
+		} else {
+			selectable = append(selectable, p)
+		}
+	}
+	ports = selectable
 	same := len(ports) == len(d.list)
 	for i := range ports {
 		if same && ports[i].Path != d.list[i].Path {
@@ -174,6 +185,8 @@ func (d *flashDialog) setPorts(ports []device.Port) {
 		}
 	}
 	switch {
+	case hasConflict:
+		setText(d.portHint, t("port_conflict_help"))
 	case recommended == 0 && d.a.driverMissing:
 		setText(d.portHint, t("driver_missing_short"))
 	case len(ports) == 0:
