@@ -175,15 +175,42 @@ func (a *app) refresh() {
 	}
 	info := a.c.LibraryInfo()
 	switch {
-	case !info.HasIndex:
-		setText(a.status, t("never_synced"))
-	default:
+	case info.HasIndex:
 		s := i18n.Tf("plays_summary", info.Plays, info.Ready)
 		if !info.SyncedAt.IsZero() {
 			s += "    " + i18n.Tf("synced_at", info.SyncedAt.Local().Format("2006-01-02 15:04"))
 		}
 		setText(a.status, s)
+	case a.plays.index != nil:
+		setText(a.status, i18n.Tf("online_plays_n", len(a.plays.index.Plays)))
+	case a.plays.onlineLoading:
+		setText(a.status, t("online_loading"))
+	default:
+		setText(a.status, t("online_mode"))
 	}
+}
+
+// switchOrigin switches between CN (folotoy.cn) and Global (folotoy.com),
+// recreates the account client for the new origin, and reloads the catalog.
+func (a *app) switchOrigin(origin string) {
+	if err := a.c.SetOrigin(origin); err != nil {
+		a.showError(err)
+		return
+	}
+	a.c.Invalidate()
+	if acct, err := account.New(origin, "AIPassportPlays/"+a.c.Version+" (windows7)", a.c.StateDir); err == nil {
+		a.acct = acct
+	} else {
+		a.acct = nil
+	}
+	a.user = nil
+	a.userKnown = false
+	a.unread = 0
+	a.unreadAsked = false
+	a.eng = map[string]*engagement{}
+	a.refreshMe()
+	a.plays.loadOnline(true)
+	setText(a.status, t("region_switched"))
 }
 
 // goTab switches to a tab.

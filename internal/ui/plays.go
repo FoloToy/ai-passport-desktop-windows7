@@ -3,13 +3,18 @@
 package ui
 
 import (
+	"bytes"
+	"context"
+	"image"
+	"io"
+	"net/http"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/FoloToy/ai-passport-desktop/pkg/library"
-	"github.com/FoloToy/ai-passport-desktop/pkg/settings"
 	"github.com/FoloToy/ai-passport-desktop/pkg/syncer"
 	"github.com/lxn/walk"
 	. "github.com/lxn/walk/declarative"
@@ -31,7 +36,11 @@ func (m *playModel) Value(row, col int) interface{} {
 	p := m.rows[row]
 	switch col {
 	case 0:
-		return i18n.Text(p.Title)
+		title := i18n.Text(p.Title)
+		if isMotionOnly(p) {
+			title = "[" + t("motion_badge") + "] " + title
+		}
+		return title
 	case 1:
 		return m.cats[p.Category]
 	case 2:
@@ -63,6 +72,70 @@ func day(s string) string {
 	return s
 }
 
+func isMotionOnly(p *library.Play) bool {
+	if p == nil {
+		return false
+	}
+	if p.MotionOnly {
+		return true
+	}
+	if len(p.SupportedDevices) > 0 {
+		hasMotion, hasStd := false, false
+		for _, d := range p.SupportedDevices {
+			switch strings.ToLower(strings.TrimSpace(d)) {
+			case "p20", "motion":
+				hasMotion = true
+			case "p10", "standard":
+				hasStd = true
+			}
+		}
+		return hasMotion && !hasStd
+	}
+	hay := strings.ToLower(strings.Join(append([]string{
+		p.Title.Zh, p.Title.En, p.Description.Zh, p.Description.En,
+	}, p.Tags...), " "))
+	return strings.Contains(hay, "motion") ||
+		strings.Contains(hay, "p-20") ||
+		strings.Contains(hay, "p20") ||
+		strings.Contains(hay, "体感") ||
+		strings.Contains(hay, "陀螺仪")
+}
+
+func matchesDeviceFilter(p *library.Play, mode int) bool {
+	switch mode {
+	case 1: // motion
+		if p.MotionOnly {
+			return true
+		}
+		if len(p.SupportedDevices) > 0 {
+			for _, d := range p.SupportedDevices {
+				switch strings.ToLower(strings.TrimSpace(d)) {
+				case "p20", "motion":
+					return true
+				}
+			}
+			return false
+		}
+		return isMotionOnly(p)
+	case 2: // standard
+		if isMotionOnly(p) {
+			return false
+		}
+		if len(p.SupportedDevices) == 0 {
+			return true
+		}
+		for _, d := range p.SupportedDevices {
+			switch strings.ToLower(strings.TrimSpace(d)) {
+			case "p10", "standard":
+				return true
+			}
+		}
+		return false
+	default:
+		return true
+	}
+}
+
 // filter is one entry of the category list: a category key or a topic.
 type filter struct {
 	name     string
@@ -75,20 +148,25 @@ type playsPage struct {
 	tab int
 
 	// Toolbar and sync status.
-	search    *walk.LineEdit
-	category  *walk.ComboBox
-	sortBy    *walk.ComboBox
-	onlyReady *walk.CheckBox
-	syncBtn   *walk.PushButton
-	syncBox   *walk.Composite
-	syncText  *walk.Label
-	syncBar   *walk.ProgressBar
-	syncInfo  *walk.Label
-	banner    *walk.Label
+	search       *walk.LineEdit
+	category     *walk.ComboBox
+	deviceFilter *walk.ComboBox
+	sortBy       *walk.ComboBox
+	onlyReady    *walk.CheckBox
+	refreshBtn   *walk.PushButton
+	syncBox      *walk.Composite
+	syncText     *walk.Label
+	syncBar      *walk.ProgressBar
+	syncInfo     *walk.Label
+	banner       *walk.Label
 
-	// Welcome screen, shown until the first download finishes.
-	welcome   *walk.Composite
-	folder    *walk.LineEdit
+	// Online loading / retry state when no offline index exists yet.
+	onlineBox     *walk.Composite
+	onlineLabel   *walk.TextLabel
+	retryBtn      *walk.PushButton
+	onlineLoading bool
+	onlineSeq     int
+
 	browse    *walk.Splitter
 	table     *walk.TableView
 	model     *playModel
@@ -99,6 +177,10 @@ type playsPage struct {
 	selected  string
 	lastCover *walk.Bitmap
 
+	coverMu    sync.Mutex
+	coverCache map[string][]byte
+	coverOrder []string
+
 	// Detail panel.
 	detail      *walk.Composite
 	empty       *walk.Label
@@ -108,6 +190,7 @@ type playsPage struct {
 	fwInfo      *walk.Label
 	flashBtn    *walk.PushButton
 	fetchBtn    *walk.PushButton
+	openDirBtn  *walk.PushButton
 	intro       *walk.TextEdit
 	usage       *walk.TextEdit
 	changelog   *walk.TextEdit
@@ -122,6 +205,7 @@ type playsPage struct {
 
 func (p *playsPage) page() TabPage {
 	p.model = &playModel{ready: map[string]bool{}, cats: map[string]string{}}
+	p.coverCache = map[string][]byte{}
 	bold := uiFont(12, true)
 	return TabPage{
 		Title:  t("nav_plays"),
@@ -130,13 +214,14 @@ func (p *playsPage) page() TabPage {
 			Composite{
 				Layout: HBox{MarginsZero: true},
 				Children: []Widget{
-					LineEdit{AssignTo: &p.search, CueBanner: t("search_ph"), MinSize: Size{Width: 240}, MaxSize: Size{Width: 380}, OnTextChanged: p.apply},
-					ComboBox{AssignTo: &p.category, MinSize: Size{Width: 170}, OnCurrentIndexChanged: p.apply},
+					LineEdit{AssignTo: &p.search, CueBanner: t("search_ph"), MinSize: Size{Width: 200}, MaxSize: Size{Width: 340}, OnTextChanged: p.apply},
+					ComboBox{AssignTo: &p.category, MinSize: Size{Width: 150}, OnCurrentIndexChanged: p.apply},
+					ComboBox{AssignTo: &p.deviceFilter, Model: []string{t("dev_filter_all"), t("dev_filter_motion"), t("dev_filter_standard")}, CurrentIndex: 0, MinSize: Size{Width: 100}, OnCurrentIndexChanged: p.apply},
 					ComboBox{AssignTo: &p.sortBy, Model: []string{t("sort_newest"), t("sort_downloads"), t("sort_hearts")}, CurrentIndex: 0, OnCurrentIndexChanged: p.apply},
 					CheckBox{AssignTo: &p.onlyReady, Text: t("only_ready"), OnCheckedChanged: p.apply},
 					HSpacer{},
 					Label{AssignTo: &p.banner, TextColor: green, Visible: false},
-					PushButton{AssignTo: &p.syncBtn, Text: t("sync_title"), OnClicked: p.toggleSync},
+					PushButton{AssignTo: &p.refreshBtn, Text: t("refresh"), OnClicked: func() { p.loadOnline(true) }},
 				},
 			},
 			Composite{
@@ -151,25 +236,15 @@ func (p *playsPage) page() TabPage {
 				},
 			},
 			Composite{
-				AssignTo: &p.welcome,
+				AssignTo: &p.onlineBox,
 				Visible:  false,
-				Layout:   VBox{Margins: Margins{Left: 40, Top: 30, Right: 40, Bottom: 30}},
+				Layout:   VBox{Margins: Margins{Left: 40, Top: 40, Right: 40, Bottom: 30}},
 				Children: []Widget{
-					Label{Text: t("welcome_title"), Font: uiFont(14, true)},
-					TextLabel{Text: t("welcome_sub"), MinSize: Size{Width: 400}},
-					VSpacer{Size: 10},
-					Label{Text: t("folder_label")},
+					TextLabel{AssignTo: &p.onlineLabel, Text: t("online_loading"), MinSize: Size{Width: 400}},
 					Composite{
 						Layout: HBox{MarginsZero: true},
 						Children: []Widget{
-							LineEdit{AssignTo: &p.folder, ReadOnly: true},
-							PushButton{Text: t("change"), OnClicked: p.chooseFirstFolder},
-						},
-					},
-					Composite{
-						Layout: HBox{MarginsZero: true},
-						Children: []Widget{
-							PushButton{Text: t("start_update"), OnClicked: p.firstSync, MinSize: Size{Width: 160}},
+							PushButton{AssignTo: &p.retryBtn, Text: t("online_retry"), Visible: false, OnClicked: func() { p.loadOnline(true) }},
 							HSpacer{},
 						},
 					},
@@ -238,10 +313,15 @@ func (p *playsPage) page() TabPage {
 										Children: []Widget{
 											PushButton{AssignTo: &p.flashBtn, Text: t("flash_device"), OnClicked: p.flashSelected},
 											PushButton{AssignTo: &p.fetchBtn, Text: t("fetch_btn"), OnClicked: p.fetchSelected},
-											PushButton{Text: t("open_folder"), OnClicked: func() {
+											PushButton{AssignTo: &p.openDirBtn, Text: t("open_folder"), OnClicked: func() {
+												if p.selected == "" {
+													return
+												}
 												if dir, err := p.a.c.RevealPath("play", p.selected); err == nil {
 													reveal(dir)
+													return
 												}
+												reveal(p.a.c.EffectiveLibrary().PlayDir(p.selected))
 											}},
 											PushButton{Text: t("open_web"), OnClicked: func() {
 												if url, err := p.a.c.PlayURL(p.selected); err == nil {
@@ -270,26 +350,62 @@ func (p *playsPage) page() TabPage {
 }
 
 func (p *playsPage) init() {
-	dir := p.a.c.Settings.Get().LibraryDir
-	if dir == "" {
-		dir = settings.DefaultLibraryDir()
-	}
-	setText(p.folder, dir)
 	p.reload()
 }
 
-// reload reads the library index again (after a sync or a folder change).
+// reload reads the local offline index if present, otherwise loads the online
+// catalog directly (browser-like online mode with no upfront download prompt).
 func (p *playsPage) reload() {
-	idx, _, err := p.a.c.Index()
-	if err != nil {
-		idx = nil
-	}
-	p.index = idx
-	setVisible(p.welcome, idx == nil)
-	setVisible(p.browse, idx != nil)
-	if idx == nil {
+	if idx, _, err := p.a.c.Index(); err == nil && idx != nil {
+		p.setIndex(idx)
 		return
 	}
+	p.loadOnline(false)
+}
+
+// loadOnline fetches the live play catalog in the background without writing
+// covers or firmware to disk.
+func (p *playsPage) loadOnline(forceRefresh bool) {
+	p.onlineSeq++
+	seq := p.onlineSeq
+	p.onlineLoading = true
+	setEnabled(p.refreshBtn, false)
+	if p.index == nil {
+		setText(p.onlineLabel, t("online_loading"))
+		setVisible(p.retryBtn, false)
+		setVisible(p.onlineBox, true)
+		setVisible(p.browse, false)
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		idx, _, err := p.a.c.Catalog(ctx, forceRefresh)
+		p.a.mw.Synchronize(func() {
+			if seq != p.onlineSeq {
+				return
+			}
+			p.onlineLoading = false
+			setEnabled(p.refreshBtn, true)
+			if err != nil || idx == nil {
+				if p.index == nil {
+					setText(p.onlineLabel, t("online_failed"))
+					setVisible(p.retryBtn, true)
+					setVisible(p.onlineBox, true)
+					setVisible(p.browse, false)
+				} else if forceRefresh {
+					p.a.showError(err)
+				}
+				return
+			}
+			p.setIndex(idx)
+		})
+	}()
+}
+
+func (p *playsPage) setIndex(idx *library.Index) {
+	p.index = idx
+	setVisible(p.onlineBox, false)
+	setVisible(p.browse, true)
 	p.model.cats = map[string]string{}
 	p.filters = []filter{{name: t("all_categories")}}
 	for _, c := range idx.Categories {
@@ -327,6 +443,10 @@ func (p *playsPage) apply() {
 	if i := p.category.CurrentIndex(); i >= 0 && i < len(p.filters) {
 		f = p.filters[i]
 	}
+	devMode := 0
+	if p.deviceFilter != nil && p.deviceFilter.CurrentIndex() > 0 {
+		devMode = p.deviceFilter.CurrentIndex()
+	}
 	only := p.onlyReady.Checked()
 	rows := p.model.rows[:0:0]
 	for i := range p.index.Plays {
@@ -338,6 +458,9 @@ func (p *playsPage) apply() {
 			continue
 		}
 		if f.topic != nil && !f.topic[pl.ID] {
+			continue
+		}
+		if !matchesDeviceFilter(pl, devMode) {
 			continue
 		}
 		if only && !(pl.Ready || p.model.ready[pl.Slug]) {
@@ -390,6 +513,72 @@ func (p *playsPage) current() *library.Play {
 
 func (p *playsPage) selectRow() { p.show(p.current()) }
 
+func (p *playsPage) setCoverBitmap(bmp *walk.Bitmap) {
+	_ = p.cover.SetImage(bmp)
+	if p.lastCover != nil {
+		p.lastCover.Dispose()
+	}
+	p.lastCover = bmp
+	setVisible(p.cover, bmp != nil)
+}
+
+func (p *playsPage) loadRemoteCover(slug, rawURL string, dpi int) {
+	p.coverMu.Lock()
+	cached, ok := p.coverCache[rawURL]
+	p.coverMu.Unlock()
+	if ok {
+		if img, _, err := image.Decode(bytes.NewReader(cached)); err == nil {
+			if bmp, err := walk.NewBitmapFromImageForDPI(img, dpi); err == nil {
+				p.setCoverBitmap(bmp)
+			}
+		}
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+		if err != nil {
+			return
+		}
+		req.Header.Set("User-Agent", "AI-Passport-Windows7/"+p.a.c.Version)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return
+		}
+		data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		if err != nil || len(data) == 0 {
+			return
+		}
+		img, _, err := image.Decode(bytes.NewReader(data))
+		if err != nil {
+			return
+		}
+		p.coverMu.Lock()
+		if _, exists := p.coverCache[rawURL]; !exists {
+			if len(p.coverOrder) >= 40 {
+				delete(p.coverCache, p.coverOrder[0])
+				p.coverOrder = p.coverOrder[1:]
+			}
+			p.coverCache[rawURL] = data
+			p.coverOrder = append(p.coverOrder, rawURL)
+		}
+		p.coverMu.Unlock()
+		p.a.mw.Synchronize(func() {
+			if p.selected != slug {
+				return
+			}
+			if bmp, err := walk.NewBitmapFromImageForDPI(img, p.a.mw.DPI()); err == nil {
+				p.setCoverBitmap(bmp)
+			}
+		})
+	}()
+}
+
 // show fills the detail panel.
 func (p *playsPage) show(pl *library.Play) {
 	setVisible(p.detail, pl != nil)
@@ -403,25 +592,35 @@ func (p *playsPage) show(pl *library.Play) {
 	if changed {
 		p.viewed(pl)
 		var bmp *walk.Bitmap
-		lib := p.a.c.Library()
+		lib := p.a.c.EffectiveLibrary()
+		// Try local cover/thumb first (cover-only offline sync stores thumb.* locally).
 		for _, rel := range []string{pl.Cover, pl.Thumb} {
-			if path, ok := lib.Resolve(rel); ok && rel != "" {
+			if rel == "" || strings.HasPrefix(rel, "https://") || strings.HasPrefix(rel, "http://") {
+				continue
+			}
+			if path, ok := lib.Resolve(rel); ok {
 				if bmp = loadImage(path, p.a.mw.DPI()); bmp != nil {
 					break
 				}
 			}
 		}
-		_ = p.cover.SetImage(bmp)
-		if p.lastCover != nil {
-			p.lastCover.Dispose()
+		p.setCoverBitmap(bmp)
+		if bmp == nil {
+			for _, ref := range []string{pl.Thumb, pl.Cover} {
+				if strings.HasPrefix(ref, "https://") {
+					p.loadRemoteCover(pl.Slug, ref, p.a.mw.DPI())
+					break
+				}
+			}
 		}
-		p.lastCover = bmp
-		setVisible(p.cover, bmp != nil)
 		setText(p.intro, crlf(i18n.Text(pl.Description)))
 		setText(p.usage, crlf(i18n.Text(pl.Instructions)))
 		setText(p.changelog, crlf(i18n.Text(pl.Changelog)))
 	}
 	title := i18n.Text(pl.Title)
+	if isMotionOnly(pl) {
+		title += "（" + t("motion_only") + "）"
+	}
 	if pl.Removed {
 		title += "（" + t("removed") + "）"
 	}
@@ -469,6 +668,7 @@ func (p *playsPage) refreshFirmware(pl *library.Play) {
 	fetching := fetch.Running && fetch.Slug == pl.Slug
 	setVisible(p.fetchBtn, !ready && pl.Downloadable)
 	setEnabled(p.fetchBtn, !fetching)
+	setVisible(p.openDirBtn, ready || p.a.c.LibraryInfo().HasIndex)
 	status := ""
 	if fetch.Slug == pl.Slug {
 		switch {
@@ -510,35 +710,8 @@ func (p *playsPage) fetchSelected() {
 	}
 }
 
-func (p *playsPage) toggleSync() {
-	if p.a.c.Sync.Running() {
-		if p.a.c.Sync.Snapshot().Kind == "sync" {
-			p.a.c.Sync.Cancel()
-		}
-		return
-	}
-	p.a.showError(p.a.c.StartSync())
-}
-
-func (p *playsPage) chooseFirstFolder() {
-	if dir, ok := chooseFolder(p.a.mw, t("choose_library"), p.folder.Text()); ok {
-		setText(p.folder, dir)
-	}
-}
-
-// firstSync saves the chosen folder and starts the first download.
-func (p *playsPage) firstSync() {
-	c := p.a.c
-	if dir := p.folder.Text(); dir != c.Settings.Get().LibraryDir {
-		if err := c.SetLibrary(dir, "switch"); err != nil {
-			p.a.showError(err)
-			return
-		}
-	}
-	p.a.showError(c.StartSync())
-}
-
-// refresh updates the sync row, the update banner and ready markers.
+// refresh updates the sync row (when offline sync is triggered from Settings),
+// the update banner and ready markers.
 func (p *playsPage) refresh() {
 	c := p.a.c
 	st := c.Sync.Snapshot()
@@ -556,12 +729,6 @@ func (p *playsPage) refresh() {
 
 	running := st.Running
 	setVisible(p.syncBox, running || st.Phase == "failed")
-	if running && st.Kind == "sync" {
-		setText(p.syncBtn, t("stop"))
-	} else {
-		setText(p.syncBtn, t("sync_title"))
-	}
-	setEnabled(p.syncBtn, !(running && st.Kind == "move") && !c.Flash.Active())
 	if running || st.Phase == "failed" {
 		text, info := syncLine(st)
 		setText(p.syncText, text)
@@ -677,6 +844,9 @@ func (p *playsPage) selectSlug(slug string) {
 		}
 		setText(p.search, "")
 		_ = p.category.SetCurrentIndex(0)
+		if p.deviceFilter != nil {
+			_ = p.deviceFilter.SetCurrentIndex(0)
+		}
 		p.onlyReady.SetChecked(false)
 		p.apply()
 	}

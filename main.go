@@ -26,12 +26,12 @@ import (
 	"github.com/FoloToy/ai-passport-desktop-windows7/internal/ui"
 )
 
-var version = "0.3.1-dev"
+var version = "0.4.0-dev"
 
 func main() {
 	selfTest := flag.Bool("self-test", false, "Check the bundled flasher stub, factory firmware and driver, print JSON and exit")
 	stateDir := flag.String("state-dir", "", "Override the private settings directory")
-	origin := flag.String("origin", syncer.DefaultOrigin, "Community site origin")
+	origin := flag.String("origin", "", "Override community site origin (defaults to saved region setting)")
 	flag.Parse()
 	if *selfTest {
 		runSelfTest()
@@ -67,12 +67,17 @@ func main() {
 	defer unlock()
 	_ = store.MigrateLibrary()
 
+	effectiveOrigin := *origin
+	if effectiveOrigin == "" {
+		effectiveOrigin = store.Get().EffectiveOrigin()
+	}
+
 	runner := device.Runner{}
-	sync := syncer.New(syncer.NewClient(*origin, version))
+	sync := syncer.New(syncer.NewClient(effectiveOrigin, version))
 	c := core.New(version, dir, store, sync, flasher.New(runner), runner)
 	c.CheckUpdatesInBackground()
 	// The community account: the same session file and allowlist as the desktop app.
-	acct, err := account.New(*origin, "AIPassportPlays/"+version+" (windows7)", dir)
+	acct, err := account.New(effectiveOrigin, "AIPassportPlays/"+version+" (windows7)", dir)
 	if err != nil {
 		acct = nil
 	}

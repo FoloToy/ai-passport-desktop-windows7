@@ -27,17 +27,18 @@ type toolsPage struct {
 	a   *app
 	tab int
 
-	backupBtn  *walk.PushButton
-	restoreBtn *walk.PushButton
-	stopBtn    *walk.PushButton
-	fullBackup *walk.CheckBox
-	backupDir  *walk.LineEdit
-	localBtn   *walk.PushButton
-	backupsBtn *walk.PushButton
-	backBtn    *walk.PushButton
-	instBtn    *walk.PushButton
-	instStatus *walk.TextLabel
-	instWanted bool
+	backupBtn      *walk.PushButton
+	restoreBtn     *walk.PushButton
+	restoreVariant *walk.ComboBox
+	stopBtn        *walk.PushButton
+	fullBackup     *walk.CheckBox
+	backupDir      *walk.LineEdit
+	localBtn       *walk.PushButton
+	backupsBtn     *walk.PushButton
+	backBtn        *walk.PushButton
+	instBtn        *walk.PushButton
+	instStatus     *walk.TextLabel
+	instWanted     bool
 
 	stage   *walk.Label
 	sub     *walk.TextLabel
@@ -100,6 +101,23 @@ func (p *toolsPage) page() TabPage {
 							toolRow(&p.restoreBtn, t("t_restore"), t("t_restore_sub"), func() { p.restore() }),
 							Composite{Layout: VBox{Margins: Margins{Left: 220}}, Children: []Widget{
 								TextLabel{Text: "1. " + t("restore_step1") + "\r\n2. " + t("restore_step2"), MinSize: wrap},
+								Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
+									Label{Text: t("restore_variant") + "："},
+									ComboBox{
+										AssignTo: &p.restoreVariant,
+										Model: []string{
+											t("variant_auto"),
+											t("variant_standard_cn"),
+											t("variant_standard_intl"),
+											t("variant_motion_cn"),
+											t("variant_motion_intl"),
+											t("variant_trae"),
+										},
+										CurrentIndex: 0,
+										MinSize:      Size{Width: 220},
+									},
+									HSpacer{},
+								}},
 								CheckBox{AssignTo: &p.fullBackup, Text: t("r_full"), Checked: true, Alignment: AlignHNearVCenter},
 								TextLabel{Text: t("r_safety"), TextColor: grey, MinSize: wrap},
 								Label{Text: t("r_fw") + "：" + factory.Version, TextColor: grey},
@@ -197,12 +215,29 @@ func (p *toolsPage) backup() {
 	p.a.showError(p.a.c.StartBackup())
 }
 
+func (p *toolsPage) selectedVariant() string {
+	variants := []string{
+		"",
+		string(factory.VariantStandardCN),
+		string(factory.VariantStandardIntl),
+		string(factory.VariantMotionCN),
+		string(factory.VariantMotionIntl),
+		string(factory.VariantTrae),
+	}
+	if p.restoreVariant != nil {
+		if i := p.restoreVariant.CurrentIndex(); i >= 0 && i < len(variants) {
+			return variants[i]
+		}
+	}
+	return ""
+}
+
 func (p *toolsPage) restore() {
 	if walk.MsgBox(p.a.mw, t("restore_go_q"), t("restore_confirm"), walk.MsgBoxOKCancel|walk.MsgBoxIconWarning) != walk.DlgCmdOK {
 		return
 	}
 	p.logs = -1
-	p.a.showError(p.a.c.StartRestore(p.fullBackup.Checked()))
+	p.a.showError(p.a.c.StartRestoreVariant(p.fullBackup.Checked(), p.selectedVariant()))
 }
 
 func (p *toolsPage) chooseBackupDir() {
@@ -289,6 +324,7 @@ func (p *toolsPage) refresh() {
 	for _, b := range []*walk.PushButton{p.backupBtn, p.restoreBtn, p.backBtn, p.localBtn, p.instBtn} {
 		setEnabled(b, !busy)
 	}
+	setEnabled(p.restoreVariant, !busy)
 	setEnabled(p.stopBtn, st.Active && st.Kind != "flash" && !st.Cancelling && cancellable(st.Stage))
 
 	mine := st.Kind == "restore" || st.Kind == "backup"

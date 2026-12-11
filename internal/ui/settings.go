@@ -3,30 +3,45 @@
 package ui
 
 import (
+	"context"
 	"sort"
 	"strconv"
 	"time"
 
 	"github.com/FoloToy/ai-passport-desktop/pkg/factory"
 	"github.com/FoloToy/ai-passport-desktop/pkg/library"
+	"github.com/FoloToy/ai-passport-desktop/pkg/settings"
 	"github.com/FoloToy/ai-passport-desktop/pkg/syncer"
 	"github.com/lxn/walk"
 	. "github.com/lxn/walk/declarative"
 
 	"github.com/FoloToy/ai-passport-desktop-windows7/internal/i18n"
+	"github.com/FoloToy/ai-passport-desktop-windows7/internal/updater"
 )
 
 type settingsPage struct {
 	a *app
 
-	dir       *walk.LineEdit
-	usage     *walk.Label
-	data      *walk.Label
-	update    *walk.Label
-	checkBtn  *walk.PushButton
-	lang      *walk.ComboBox
-	langNote  *walk.Label
-	langReady bool
+	dir         *walk.LineEdit
+	usage       *walk.Label
+	data        *walk.Label
+	offlineBtn  *walk.PushButton
+	syncBar     *walk.ProgressBar
+	syncText    *walk.Label
+	update      *walk.Label
+	checkBtn    *walk.PushButton
+	region      *walk.ComboBox
+	regionReady bool
+	lang        *walk.ComboBox
+	langNote    *walk.Label
+	langReady   bool
+
+	// App self-update check against public TOS CDN releases.json (windows7 product).
+	appUpdateBtn      *walk.PushButton
+	appDownloadBtn    *walk.PushButton
+	appUpdateLabel    *walk.Label
+	appUpdateChecking bool
+	appUpdateURL      string
 
 	// Hidden batch download for show booths, shown after five clicks on the
 	// version line in About.
@@ -43,35 +58,48 @@ type settingsPage struct {
 // widgets are the settings groups; they sit on the right half of 我的, as the
 // settings are part of the Me tab in the Android app.
 func (p *settingsPage) widgets() []Widget {
-	origin := p.a.c.Sync.Client.Origin
 	return []Widget{
 		GroupBox{
-			Title:  t("s_library"),
+			Title:  t("offline_title"),
 			Layout: VBox{},
 			Children: []Widget{
-				Label{Text: t("s_library_sub"), TextColor: grey},
+				TextLabel{Text: t("offline_sub"), TextColor: grey, MinSize: Size{Width: 300}},
 				Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
 					LineEdit{AssignTo: &p.dir, ReadOnly: true},
 					PushButton{Text: t("change_dir"), OnClicked: p.changeDir},
 					PushButton{Text: t("reveal_win"), OnClicked: func() {
 						if dir, err := p.a.c.RevealPath("library", ""); err == nil {
 							reveal(dir)
+							return
 						}
+						reveal(p.a.c.EffectiveLibraryDir())
 					}},
 				}},
 				Label{AssignTo: &p.usage, TextColor: grey},
-			},
-		},
-		GroupBox{
-			Title:  t("s_data"),
-			Layout: VBox{},
-			Children: []Widget{
 				Label{AssignTo: &p.data},
 				Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
+					PushButton{AssignTo: &p.offlineBtn, Text: t("offline_start"), OnClicked: p.toggleOfflineSync},
 					PushButton{AssignTo: &p.checkBtn, Text: t("check_update"), OnClicked: p.a.c.CheckUpdatesInBackground},
 					Label{AssignTo: &p.update},
 					HSpacer{},
 				}},
+				Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
+					ProgressBar{AssignTo: &p.syncBar, MaxValue: 100, Visible: false, MinSize: Size{Width: 200}},
+					Label{AssignTo: &p.syncText, TextColor: grey, Visible: false},
+					HSpacer{},
+				}},
+			},
+		},
+		GroupBox{
+			Title:  t("region_title"),
+			Layout: HBox{},
+			Children: []Widget{
+				ComboBox{
+					AssignTo:              &p.region,
+					Model:                 []string{t("region_cn"), t("region_global")},
+					OnCurrentIndexChanged: p.changeRegion,
+				},
+				HSpacer{},
 			},
 		},
 		GroupBox{
@@ -93,9 +121,25 @@ func (p *settingsPage) widgets() []Widget {
 					OnMouseDown: func(x, y int, button walk.MouseButton) { p.versionTap() },
 				},
 				Label{Text: t("factory_fw") + "：" + factory.Version, TextColor: grey},
+				Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
+					PushButton{AssignTo: &p.appUpdateBtn, Text: t("app_update_check"), OnClicked: p.checkAppUpdate},
+					PushButton{AssignTo: &p.appDownloadBtn, Text: t("app_update_download"), Visible: false, OnClicked: func() {
+						if updater.AllowedURL(p.appUpdateURL) {
+							openURL(p.appUpdateURL)
+						}
+					}},
+					Label{AssignTo: &p.appUpdateLabel, TextColor: grey},
+					HSpacer{},
+				}},
 				LinkLabel{
-					Text:            `<a href="` + origin + `/plays/">` + t("website") + `</a>    <a href="https://github.com/FoloToy/ai-passport-desktop-windows7">GitHub</a>`,
-					OnLinkActivated: func(link *walk.LinkLabelLink) { openURL(link.URL()) },
+					Text: `<a id="site">` + t("website") + `</a>    <a id="github">GitHub</a>`,
+					OnLinkActivated: func(link *walk.LinkLabelLink) {
+						if link.Id() == "github" {
+							openURL("https://github.com/FoloToy/ai-passport-desktop-windows7")
+							return
+						}
+						openURL(p.a.c.Sync.Client.Origin + "/plays/")
+					},
 				},
 			},
 		},
@@ -120,6 +164,12 @@ func (p *settingsPage) widgets() []Widget {
 
 func (p *settingsPage) init() {
 	p.usageDone = make(chan string, 1)
+	if p.a.c.Settings.Get().EffectiveOrigin() == settings.OriginGlobal {
+		_ = p.region.SetCurrentIndex(1)
+	} else {
+		_ = p.region.SetCurrentIndex(0)
+	}
+	p.regionReady = true
 	switch p.a.c.Settings.Get().Language {
 	case "zh":
 		_ = p.lang.SetCurrentIndex(1)
@@ -130,6 +180,73 @@ func (p *settingsPage) init() {
 	}
 	setVisible(p.langNote, false)
 	p.langReady = true
+}
+
+func (p *settingsPage) toggleOfflineSync() {
+	if p.a.c.Sync.Running() {
+		if p.a.c.Sync.Snapshot().Kind == "sync" {
+			p.a.c.Sync.Cancel()
+		}
+		return
+	}
+	p.a.showError(p.a.c.StartSync())
+}
+
+func (p *settingsPage) changeRegion() {
+	if !p.regionReady {
+		return
+	}
+	origin := settings.OriginCN
+	if p.region.CurrentIndex() == 1 {
+		origin = settings.OriginGlobal
+	}
+	if origin == p.a.c.Settings.Get().EffectiveOrigin() {
+		return
+	}
+	p.a.switchOrigin(origin)
+}
+
+func (p *settingsPage) checkAppUpdate() {
+	if p.appUpdateChecking {
+		return
+	}
+	p.appUpdateChecking = true
+	setEnabled(p.appUpdateBtn, false)
+	setVisible(p.appDownloadBtn, false)
+	setText(p.appUpdateLabel, t("app_update_checking"))
+	ver := p.a.c.Version
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		res, err := updater.Check(ctx, ver)
+		p.a.mw.Synchronize(func() {
+			p.appUpdateChecking = false
+			setEnabled(p.appUpdateBtn, true)
+			if err != nil {
+				setText(p.appUpdateLabel, i18n.ErrText("network", err.Error()))
+				return
+			}
+			if !res.Available {
+				p.appUpdateURL = ""
+				setVisible(p.appDownloadBtn, false)
+				setText(p.appUpdateLabel, t("app_update_latest"))
+				return
+			}
+			p.appUpdateURL = res.DownloadURL
+			setVisible(p.appDownloadBtn, updater.AllowedURL(res.DownloadURL))
+			setText(p.appUpdateLabel, i18n.Tf("app_update_avail_n", res.LatestVersion))
+			summary := res.SummaryZh
+			if i18n.Current() == "en" && res.SummaryEn != "" {
+				summary = res.SummaryEn
+			}
+			msg := i18n.Tf("app_update_prompt_n", res.LatestVersion, res.CurrentVersion, summary)
+			if walk.MsgBox(p.a.mw, t("app_update_check"), msg, walk.MsgBoxYesNo|walk.MsgBoxIconInformation) == walk.DlgCmdYes {
+				if updater.AllowedURL(res.DownloadURL) {
+					openURL(res.DownloadURL)
+				}
+			}
+		})
+	}()
 }
 
 // versionTap shows or hides the batch download after five clicks within three seconds.
@@ -220,6 +337,9 @@ func (p *settingsPage) toggleBatch() {
 		return
 	}
 	idx, _, _ := c.Index()
+	if idx == nil && p.a.plays != nil {
+		idx = p.a.plays.index
+	}
 	slugs := firstScreen(idx)
 	if len(slugs) == 0 {
 		walk.MsgBox(p.a.mw, t("batch_title"), t("batch_none"), walk.MsgBoxIconWarning)
@@ -266,7 +386,7 @@ func (p *settingsPage) changeLang() {
 // changeDir picks a new library folder and asks whether to move the plays there.
 func (p *settingsPage) changeDir() {
 	c := p.a.c
-	cur := c.Settings.Get().LibraryDir
+	cur := c.EffectiveLibraryDir()
 	dir, ok := chooseFolder(p.a.mw, t("choose_library"), cur)
 	if !ok || dir == cur {
 		return
@@ -307,7 +427,11 @@ func (p *settingsPage) refresh() {
 	p.refreshBatch()
 	c := p.a.c
 	info := c.LibraryInfo()
-	setText(p.dir, info.Dir)
+	shownDir := info.Dir
+	if shownDir == "" {
+		shownDir = info.DefaultDir + "（" + t("default_folder") + "）"
+	}
+	setText(p.dir, shownDir)
 
 	// The folder size is counted in the background; it can take a moment.
 	select {
@@ -315,9 +439,10 @@ func (p *settingsPage) refresh() {
 		setText(p.usage, s)
 	default:
 	}
-	if info.Dir != "" && (info.Dir != p.usageFor || time.Now().After(p.usageNext)) && !c.Sync.Running() {
-		p.usageFor, p.usageNext = info.Dir, time.Now().Add(30*time.Second)
-		lib := c.Library()
+	targetDir := c.EffectiveLibraryDir()
+	if targetDir != "" && (targetDir != p.usageFor || time.Now().After(p.usageNext)) && !c.Sync.Running() {
+		p.usageFor, p.usageNext = targetDir, time.Now().Add(30*time.Second)
+		lib := c.EffectiveLibrary()
 		go func() {
 			size, files := lib.Usage()
 			s := t("usage") + " " + i18n.Bytes(size) + "（" + strconv.Itoa(files) + " " + t("files") + "）"
@@ -331,7 +456,7 @@ func (p *settingsPage) refresh() {
 		}()
 	}
 
-	data := t("never")
+	data := t("online_mode")
 	if info.HasIndex {
 		data = i18n.Tf("plays_summary", info.Plays, info.Ready)
 		if !info.SyncedAt.IsZero() {
@@ -344,6 +469,35 @@ func (p *settingsPage) refresh() {
 		}
 	}
 	setText(p.data, data)
+
+	st := c.Sync.Snapshot()
+	running := st.Running
+	switch {
+	case running && st.Kind == "sync":
+		setText(p.offlineBtn, t("offline_stop"))
+	case info.HasIndex:
+		setText(p.offlineBtn, t("offline_refresh"))
+	default:
+		setText(p.offlineBtn, t("offline_start"))
+	}
+	setEnabled(p.offlineBtn, !(running && st.Kind == "move") && !c.Flash.Active())
+	setEnabled(p.region, !running && !c.Flash.Active())
+
+	showSync := running || st.Phase == "failed"
+	setVisible(p.syncBar, showSync)
+	setVisible(p.syncText, showSync)
+	if showSync {
+		text, extra := syncLine(st)
+		if extra != "" {
+			text += "  " + extra
+		}
+		setText(p.syncText, text)
+		pct := 0
+		if st.Total > 0 {
+			pct = st.Done * 100 / st.Total
+		}
+		setProgress(p.syncBar, pct)
+	}
 
 	up := c.Sync.Update()
 	setEnabled(p.checkBtn, info.HasIndex && !up.Checking)

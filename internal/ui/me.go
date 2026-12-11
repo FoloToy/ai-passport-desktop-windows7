@@ -254,6 +254,9 @@ func runMeList(a *app, kind string) {
 	var local []*library.Play
 
 	idx, _, _ := a.c.Index()
+	if idx == nil && a.plays != nil {
+		idx = a.plays.index
+	}
 	find := func(it meItem) *library.Play {
 		if idx == nil {
 			return nil
