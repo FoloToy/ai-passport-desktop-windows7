@@ -1,8 +1,8 @@
 #!/bin/bash
-# Build the native Windows 7 / 8 / 8.1 client (x64 and 32-bit ZIPs) from macOS or Linux.
-# Current Go no longer runs on Windows 7, so the client is compiled with go-legacy-win7
-# (Go 1.26 patched for Windows 7). The window is plain Win32 (lxn/walk); no browser.
-# Env: PLAYS_DIST (output dir, default dist), ALLOW_DIRTY=1 (skip clean-tree check).
+# Build the native Windows 7 / 8 / 8.1 client (x64 and 32-bit ZIPs, CN and/or Global)
+# from macOS or Linux using go-legacy-win7 (Go 1.26 patched for Windows 7).
+# Env: EDITION (all|cn|global, default all), PLAYS_DIST (output dir, default dist),
+#      ALLOW_DIRTY=1 (skip clean-tree check).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -15,6 +15,13 @@ case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) gw7_os=linux_amd64; gw7_sha=b3aaa2206a79a62d0552485d60240e512555cec701edd4fc0b5ff45644e0c21f ;;
   Linux-aarch64) gw7_os=linux_arm64; gw7_sha=88430c039eef696adb20111076c04bbb51286b93147b281e4d3073d87727bffe ;;
   *) echo "No pinned go-legacy-win7 toolchain for $(uname -s)-$(uname -m)" >&2; exit 1 ;;
+esac
+
+case "${EDITION:-all}" in
+  all) editions=(cn global) ;;
+  cn) editions=(cn) ;;
+  global) editions=(global) ;;
+  *) echo "EDITION must be all, cn or global (got: ${EDITION})" >&2; exit 1 ;;
 esac
 
 version=$(tr -d '[:space:]' < VERSION)
@@ -43,19 +50,51 @@ desktop=$(GOTOOLCHAIN=local "$go7" list -m -f '{{.Dir}}' github.com/FoloToy/ai-p
 export GOTOOLCHAIN=local CGO_ENABLED=0 GOOS=windows
 rm -rf "$dest"
 mkdir -p "$dest"
+
 for arch in amd64 386; do
-  label=x64; [ "$arch" = 386 ] && label=x86
-  name="AI-Passport-$version-Windows7-$label"
-  pkg="$dest/$name"
-  mkdir -p "$pkg/drivers" "$pkg/ThirdParty/esp-flasher-stub"
   GOARCH=$arch "$go7" vet ./...
-  GOARCH=$arch "$go7" build -trimpath -ldflags "-s -w -H windowsgui -X main.version=$version" -o "$pkg/AI Passport.exe" .
-  cp internal/driver/ai-passport-usb-serial.inf "$pkg/drivers/"
-  cp drivers/windows7/AI-Passport-Win7-JTAG-driver-Espressif-2021-07-15.zip "$pkg/drivers/"
-  cp LICENSE THIRD_PARTY.md "$pkg/ThirdParty/"
-  cp "$desktop/pkg/esp/stub/LICENSE-APACHE" "$desktop/pkg/esp/stub/LICENSE-MIT" "$pkg/ThirdParty/esp-flasher-stub/"
-  git rev-parse HEAD > "$pkg/source-commit.txt" 2>/dev/null || true
-  sed 's/$/\r/' > "$pkg/START-HERE.txt" <<TXT
+done
+
+for ed in "${editions[@]}"; do
+  if [ "$ed" = global ]; then
+    file_prefix="AI-Passport-Global"
+    exe_name="AI Passport Global.exe"
+  else
+    file_prefix="AI-Passport"
+    exe_name="AI Passport.exe"
+  fi
+  ldflags="-s -w -H windowsgui -X main.version=$version -X github.com/FoloToy/ai-passport-desktop/pkg/settings.BuildEdition=$ed"
+
+  for arch in amd64 386; do
+    label=x64; [ "$arch" = 386 ] && label=x86
+    name="${file_prefix}-${version}-Windows7-${label}"
+    pkg="$dest/$name"
+    mkdir -p "$pkg/drivers" "$pkg/ThirdParty/esp-flasher-stub"
+    GOARCH=$arch "$go7" build -trimpath -ldflags "$ldflags" -o "$pkg/$exe_name" .
+    cp internal/driver/ai-passport-usb-serial.inf "$pkg/drivers/"
+    cp drivers/windows7/AI-Passport-Win7-JTAG-driver-Espressif-2021-07-15.zip "$pkg/drivers/"
+    cp LICENSE THIRD_PARTY.md "$pkg/ThirdParty/"
+    cp "$desktop/pkg/esp/stub/LICENSE-APACHE" "$desktop/pkg/esp/stub/LICENSE-MIT" "$pkg/ThirdParty/esp-flasher-stub/"
+    git rev-parse HEAD > "$pkg/source-commit.txt" 2>/dev/null || true
+    if [ "$ed" = global ]; then
+      sed 's/$/\r/' > "$pkg/START-HERE.txt" <<TXT
+AI Passport Global ${version} / Windows 7, 8, 8.1 (${label})
+
+1. Extract the entire folder (do not run directly from the ZIP) and launch "${exe_name}".
+   No browser or extra runtime is required.
+2. Connects to the Global community (ai-passport.folotoy.com) in online mode by default.
+   To cache play covers for offline browsing, open Me -> Settings -> Download covers.
+3. Plug in your AI Passport. Windows 7/8 requires the USB serial driver once (built in):
+   When prompted, click Yes and allow administrator permission; if Windows warns about
+   an unverified publisher, select "Install this driver software anyway", then reconnect.
+   You can also click "Install driver" on the Tools tab anytime.
+4. Pick a play on the Plays tab and click "Install on device".
+
+Use x86 for 32-bit Windows and x64 for 64-bit Windows.
+This preview build is unsigned; antivirus software may show a false positive.
+TXT
+    else
+      sed 's/$/\r/' > "$pkg/START-HERE.txt" <<TXT
 AI Passport ${version} / Windows 7、8、8.1 版（${label}）
 
 1. 把整个文件夹解压到电脑上（不要在压缩包里直接运行），双击 AI Passport.exe。
@@ -75,7 +114,9 @@ Native Windows 7/8/8.1 client. Extract the folder and run "AI Passport.exe"; no 
 is needed. The serial driver is built in: when you plug in an AI Passport that has no
 driver, the app offers to install it (or use "Install driver" on the Device tools page).
 TXT
-  (cd "$dest" && rm -f "$name.zip" && zip -qr "$name.zip" "$name" && shasum -a 256 "$name.zip" > "$name.zip.sha256")
+    fi
+    (cd "$dest" && rm -f "$name.zip" && zip -qr "$name.zip" "$name" && shasum -a 256 "$name.zip" > "$name.zip.sha256")
+  done
 done
 printf 'Packaged the Windows 7 client in %s\n' "$dest"
 ls -l "$dest"/*.zip

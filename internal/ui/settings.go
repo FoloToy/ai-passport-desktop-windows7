@@ -117,7 +117,7 @@ func (p *settingsPage) widgets() []Widget {
 			Alignment: AlignHNearVNear,
 			Children: []Widget{
 				Label{
-					Text:        t("app_title") + "（" + t("edition") + "）  " + t("version") + " " + p.a.c.Version,
+					Text:        settings.ProductName() + "（" + t("edition") + "）  " + t("version") + " " + p.a.c.Version,
 					OnMouseDown: func(x, y int, button walk.MouseButton) { p.versionTap() },
 				},
 				Label{Text: t("factory_fw") + "：" + factory.Version, TextColor: grey},

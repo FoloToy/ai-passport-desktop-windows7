@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/FoloToy/ai-passport-desktop/pkg/core"
+	"github.com/FoloToy/ai-passport-desktop/pkg/settings"
 )
 
 // ManifestURL is the public Volcengine TOS CDN release manifest.
@@ -35,10 +36,8 @@ type Result struct {
 }
 
 type manifest struct {
-	Products struct {
-		Windows7 struct {
-			Releases []releaseEntry `json:"releases"`
-		} `json:"windows7"`
+	Products map[string]struct {
+		Releases []releaseEntry `json:"releases"`
 	} `json:"products"`
 }
 
@@ -59,13 +58,22 @@ type releaseFile struct {
 }
 
 // Check fetches ManifestURL and checks whether a newer Windows 7 release exists
-// for the running architecture.
+// for the running edition ("windows7" or "windows7-global") and architecture.
 func Check(ctx context.Context, currentVersion string) (Result, error) {
-	return CheckFrom(ctx, nil, ManifestURL, currentVersion, runtime.GOARCH)
+	product := "windows7"
+	if settings.IsGlobalBuild() {
+		product = "windows7-global"
+	}
+	return CheckForProduct(ctx, nil, ManifestURL, product, currentVersion, runtime.GOARCH)
 }
 
-// CheckFrom fetches releasesURL using hc and compares against currentVersion for goarch.
+// CheckFrom fetches releasesURL using hc and compares against currentVersion for goarch ("windows7" product).
 func CheckFrom(ctx context.Context, hc *http.Client, releasesURL, currentVersion, goarch string) (Result, error) {
+	return CheckForProduct(ctx, hc, releasesURL, "windows7", currentVersion, goarch)
+}
+
+// CheckForProduct fetches releasesURL using hc and compares against currentVersion for product and goarch.
+func CheckForProduct(ctx context.Context, hc *http.Client, releasesURL, product, currentVersion, goarch string) (Result, error) {
 	if hc == nil {
 		hc = &http.Client{Timeout: 12 * time.Second}
 	}
@@ -88,12 +96,17 @@ func CheckFrom(ctx context.Context, hc *http.Client, releasesURL, currentVersion
 	if err != nil {
 		return Result{}, err
 	}
-	return Parse(raw, currentVersion, goarch)
+	return ParseForProduct(raw, product, currentVersion, goarch)
 }
 
-// Parse inspects releases.json bytes and picks the highest windows7 version
-// strictly newer than currentVersion that provides a ZIP for goarch.
+// Parse inspects releases.json bytes for the CN "windows7" product.
 func Parse(raw []byte, currentVersion, goarch string) (Result, error) {
+	return ParseForProduct(raw, "windows7", currentVersion, goarch)
+}
+
+// ParseForProduct inspects releases.json bytes for product ("windows7" or "windows7-global")
+// and picks the highest version strictly newer than currentVersion that provides a ZIP for goarch.
+func ParseForProduct(raw []byte, product, currentVersion, goarch string) (Result, error) {
 	var m manifest
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return Result{}, fmt.Errorf("invalid releases.json: %w", err)
@@ -108,7 +121,7 @@ func Parse(raw []byte, currentVersion, goarch string) (Result, error) {
 		return out, nil
 	}
 	bestVer := ""
-	for _, rel := range m.Products.Windows7.Releases {
+	for _, rel := range m.Products[product].Releases {
 		ver := core.NormalizeVersion(rel.Version)
 		if ver == "" || !core.IsNewerVersion(ver, currentVersion) {
 			continue

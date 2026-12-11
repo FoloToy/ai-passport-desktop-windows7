@@ -26,7 +26,7 @@ import (
 	"github.com/FoloToy/ai-passport-desktop-windows7/internal/ui"
 )
 
-var version = "0.4.0-dev"
+var version = "0.4.1-dev"
 
 func main() {
 	selfTest := flag.Bool("self-test", false, "Check the bundled flasher stub, factory firmware and driver, print JSON and exit")
@@ -100,5 +100,5 @@ func runSelfTest() {
 		fmt.Fprintln(os.Stderr, "self-test failed:", err)
 		os.Exit(1)
 	}
-	fmt.Printf(`{"passed":true,"version":%q,"edition":"win7-native","chip":"ESP32-C3","stub_bytes":%d,"factory":%q}`+"\n", version, stub, factory.Version)
+	fmt.Printf(`{"passed":true,"version":%q,"edition":%q,"origin":%q,"chip":"ESP32-C3","stub_bytes":%d,"factory":%q}`+"\n", version, "win7-"+settings.BuildEdition, settings.DefaultOrigin(), stub, factory.Version)
 }

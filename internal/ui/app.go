@@ -24,6 +24,7 @@ import (
 
 	"github.com/FoloToy/ai-passport-desktop/pkg/account"
 	"github.com/FoloToy/ai-passport-desktop/pkg/core"
+	"github.com/FoloToy/ai-passport-desktop/pkg/settings"
 	"github.com/lxn/walk"
 	. "github.com/lxn/walk/declarative"
 	"github.com/lxn/win"
@@ -36,7 +37,7 @@ import (
 var t = i18n.T
 
 // Title is the main window title; a second instance uses it to find the first.
-func Title() string { return t("app_title") + "（" + t("edition") + "）" }
+func Title() string { return settings.ProductName() + "（" + t("edition") + "）" }
 
 type app struct {
 	c    *core.Core
