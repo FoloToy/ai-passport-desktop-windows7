@@ -87,3 +87,14 @@ func TestParseRejectsUntrustedURL(t *testing.T) {
 		t.Fatalf("expected untrusted URL to be ignored, got %+v", res)
 	}
 }
+
+func TestParseWindows7Global(t *testing.T) {
+	raw := `{"products":{"windows7-global":{"releases":[{"version":"0.4.1","date":"2026-12-11","summary":{"zh":"国际版","en":"Global edition"},"files":[{"platform":"windows7-x64","name":"AI-Passport-Global-0.4.1-Windows7-x64.zip","size":12000000,"url":"https://s.folotoy.cn/tools/ai-passport-desktop/windows7-global/v0.4.1/AI-Passport-Global-0.4.1-Windows7-x64.zip"}]}]}}}`
+	res, err := ParseForProduct([]byte(raw), "windows7-global", "0.4.0", "amd64")
+	if err != nil {
+		t.Fatalf("ParseForProduct error: %v", err)
+	}
+	if !res.Available || res.LatestVersion != "0.4.1" || res.FileName != "AI-Passport-Global-0.4.1-Windows7-x64.zip" {
+		t.Fatalf("unexpected global win7 result: %+v", res)
+	}
+}
