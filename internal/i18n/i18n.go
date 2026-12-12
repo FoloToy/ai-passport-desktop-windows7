@@ -32,10 +32,11 @@ func init() {
 // native is the text this client adds; each entry is {zh, en}.
 var native = map[string][2]string{
 	// Keep USB-only guidance when refreshing strings from the Bluetooth-capable desktop app.
-	"tools_lead":           {"用数据线完成安装、备份和恢复。需要蓝牙的功能请使用安卓 App。", "Install, back up and restore with a USB cable. Use the Android app for features that need Bluetooth."},
+	"tools_title":          {"设备工具", "Device Tools"},
+	"tools_lead":           {"用数据线完成安装、备份和恢复。需要蓝牙的功能请使用手机 App 或新版桌面端。", "Install, back up and restore with a USB cable. Use the mobile app or modern desktop client for Bluetooth features."},
 	"dev_lead":             {"用数据线把 AI Passport 接到电脑上，就能安装玩法、备份和恢复出厂。", "Connect AI Passport to this computer with a USB cable to install plays, back it up or restore it."},
 	"ble_title":            {"蓝牙", "Bluetooth"},
-	"ble_lead":             {"无线安装、蓝牙配网和编辑通行证需要用蓝牙连接设备。桌面版暂不支持蓝牙，请先用安卓 App；用数据线能做的事在「工具」页。", "Wireless install, Bluetooth Wi-Fi setup and editing the Passport need a Bluetooth connection. The desktop app doesn't support Bluetooth yet, so use the Android app for these. Everything you can do with a cable is on the Tools tab."},
+	"ble_lead":             {"无线安装、蓝牙配网和编辑通行证需要用蓝牙连接设备。Windows 7 版暂不支持蓝牙，请使用安卓/iOS App 或新版桌面客户端；数据线工具已整合在左侧「设备工具」中。", "Wireless install, Bluetooth Wi-Fi setup and editing the Passport need Bluetooth. Windows 7 doesn't support BLE here—use the mobile app or modern desktop client; all USB-C tools are right in Device Tools on the left."},
 	"t_edit_passport_sub":  {"需要用蓝牙连接，请在安卓 App 的「设备」页编辑。", "Needs Bluetooth. Edit it on the Device tab of the Android app."},
 	"t_installer_sub":      {"用数据线装一次，之后就能用手机无线安装玩法。", "Install it once with a USB cable, then install plays from your phone wirelessly."},
 	"t_installer_wifi_sub": {"需要蓝牙：设备进入安装模式后，在安卓 App 的「设备」页连接它再设置 Wi-Fi。", "Needs Bluetooth. When the device is in install mode, connect to it on the Device tab of the Android app and set up Wi-Fi."},
@@ -113,9 +114,9 @@ var native = map[string][2]string{
 	"dev_seen_n":            {"上次连接：%s", "Last connected: %s"},
 	"help_item1":            {"换一根能传数据的 USB 线（有些线只能充电），直接插在电脑上，不要经过扩展坞。", "Use a USB cable that carries data (some only charge), plugged straight into the computer rather than a hub."},
 	"help_item2":            {"设备开着机时一般能直接认出；认不出时，按住 BOOT 键再插上数据线，进入下载模式。", "A running device is usually found right away. If it isn't, hold BOOT while you plug in the cable to enter download mode."},
-	"help_item3":            {"Windows 7/8 第一次使用前要安装一次串口驱动：在「工具」页点“安装驱动”。", "Windows 7 and 8 need the USB serial driver once: click “Install driver” on the Tools tab."},
+	"help_item3":            {"Windows 7/8 第一次使用前要安装一次串口驱动：在「设备」页点“安装驱动”。", "Windows 7 and 8 need the USB serial driver once: click “Install driver” on the Device tab."},
 	"help_item4":            {"装好驱动后，在“设备管理器”的“端口 (COM 和 LPT)”里能看到设备；看不到时重新插拔一次。", "With the driver installed, the device shows under “Ports (COM & LPT)” in Device Manager. If it doesn't, unplug it and plug it back in."},
-	"help_item5":            {"刷机失败、设备无法启动时，可以在「工具」里恢复出厂。", "If installing fails or the device won't start, restore the default play from Tools."},
+	"help_item5":            {"刷机失败、设备无法启动时，可以在「设备」页的「设备工具」里恢复出厂。", "If installing fails or the device won't start, restore the default play from Device Tools on the Device tab."},
 	"file_filter":           {"固件文件", "Firmware files"},
 	"file_all":              {"所有文件", "All files"},
 	"backups_col_kind":      {"类型", "Type"},

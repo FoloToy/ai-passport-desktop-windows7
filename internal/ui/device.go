@@ -94,66 +94,69 @@ type devicePage struct {
 }
 
 func (p *devicePage) page() TabPage {
-	wrap := Size{Width: 360}
+	wrap := Size{Width: 320}
 	help := []string{}
 	for i := 1; i <= 5; i++ {
 		help = append(help, "•  "+t("help_item"+string(rune('0'+i))))
 	}
+	left := []Widget{
+		Label{Text: t("dev_title"), Font: uiFont(13, true)},
+		TextLabel{Text: t("dev_lead"), MinSize: wrap},
+		GroupBox{
+			Title:  t("usb_title"),
+			Layout: VBox{},
+			Children: []Widget{
+				Label{AssignTo: &p.usbState, Font: uiFont(11, true), Text: t("usb_checking")},
+				TextLabel{AssignTo: &p.usbSub, TextColor: grey, MinSize: wrap},
+				Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
+					PushButton{Text: t("dev_go_plays"), OnClicked: func() { p.a.goTab(p.a.plays.tab) }},
+					HSpacer{},
+				}},
+			},
+		},
+	}
+	left = append(left, p.a.tools.widgets()...)
+	left = append(left,
+		GroupBox{
+			Title:  t("my_devices"),
+			Layout: VBox{},
+			Children: []Widget{
+				TextLabel{AssignTo: &p.empty, Text: t("my_devices_empty"), TextColor: grey, MinSize: wrap},
+				ListBox{AssignTo: &p.devices, MinSize: Size{Height: 96}, OnCurrentIndexChanged: func() { setEnabled(p.forget, p.devices.CurrentIndex() >= 0) }},
+				Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
+					HSpacer{},
+					PushButton{AssignTo: &p.forget, Text: t("dev_remove"), Enabled: false, OnClicked: p.forgetSelected},
+				}},
+			},
+		},
+		GroupBox{
+			Title:  t("help_title"),
+			Layout: VBox{},
+			Children: []Widget{
+				TextLabel{Text: strings.Join(help, "\r\n"), MinSize: wrap},
+			},
+		},
+	)
 	return TabPage{
 		Title:  t("nav_device"),
 		Layout: HBox{Alignment: AlignHNearVNear},
 		Children: []Widget{
-			Composite{
-				StretchFactor: 1,
-				Layout:        VBox{MarginsZero: true},
-				Children: []Widget{
-					Label{Text: t("dev_title"), Font: uiFont(13, true)},
-					TextLabel{Text: t("dev_lead"), MinSize: wrap},
-					GroupBox{
-						Title:  t("usb_title"),
-						Layout: VBox{},
-						Children: []Widget{
-							Label{AssignTo: &p.usbState, Font: uiFont(11, true), Text: t("usb_checking")},
-							TextLabel{AssignTo: &p.usbSub, TextColor: grey, MinSize: wrap},
-							Composite{Layout: Grid{Columns: 2, MarginsZero: true}, Children: []Widget{
-								PushButton{Text: t("dev_go_plays"), OnClicked: func() { p.a.goTab(p.a.plays.tab) }},
-								PushButton{Text: t("dev_local"), OnClicked: p.a.tools.flashLocal},
-								PushButton{Text: t("dev_backup"), OnClicked: func() { p.a.goTab(p.a.tools.tab); p.a.tools.backup() }},
-								PushButton{Text: t("dev_restore"), OnClicked: func() { p.a.goTab(p.a.tools.tab); p.a.tools.restore() }},
-							}},
-						},
-					},
-					GroupBox{
-						Title:  t("my_devices"),
-						Layout: VBox{},
-						Children: []Widget{
-							TextLabel{AssignTo: &p.empty, Text: t("my_devices_empty"), TextColor: grey, MinSize: wrap},
-							ListBox{AssignTo: &p.devices, MinSize: Size{Height: 110}, OnCurrentIndexChanged: func() { setEnabled(p.forget, p.devices.CurrentIndex() >= 0) }},
-							Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-								HSpacer{},
-								PushButton{AssignTo: &p.forget, Text: t("dev_remove"), Enabled: false, OnClicked: p.forgetSelected},
-							}},
-						},
-					},
-					VSpacer{},
-				},
+			ScrollView{
+				StretchFactor:   3,
+				HorizontalFixed: true,
+				Layout:          VBox{MarginsZero: true},
+				Children:        left,
 			},
 			Composite{
-				StretchFactor: 1,
+				StretchFactor: 2,
 				Layout:        VBox{MarginsZero: true},
 				Children: []Widget{
+					p.a.tools.statusWidget(),
 					GroupBox{
 						Title:  t("ble_title") + "（" + t("needs_ble") + "）",
 						Layout: VBox{},
 						Children: []Widget{
-							TextLabel{Text: t("ble_lead"), MinSize: wrap},
-						},
-					},
-					GroupBox{
-						Title:  t("help_title"),
-						Layout: VBox{},
-						Children: []Widget{
-							TextLabel{Text: strings.Join(help, "\r\n"), MinSize: wrap},
+							TextLabel{Text: t("ble_lead"), TextColor: grey, MinSize: Size{Width: 260}},
 						},
 					},
 					VSpacer{},

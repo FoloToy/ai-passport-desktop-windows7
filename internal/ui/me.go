@@ -36,7 +36,7 @@ var meLists = []string{"messages", "mine", "fav", "likes", "history"}
 
 func (p *mePage) page() TabPage {
 	listBtn := func(kind string, assign **walk.PushButton) Widget {
-		return PushButton{AssignTo: assign, Text: t("me_" + kind), MinSize: Size{Width: 220}, OnClicked: func() { p.openList(kind) }}
+		return PushButton{AssignTo: assign, Text: t("me_" + kind), MinSize: Size{Width: 140}, OnClicked: func() { p.openList(kind) }}
 	}
 	var mine, fav, likes, history *walk.PushButton
 	return TabPage{
@@ -67,11 +67,13 @@ func (p *mePage) page() TabPage {
 						Layout:   VBox{},
 						Children: []Widget{
 							TextLabel{AssignTo: &p.listLead, Text: t("me_signin_lead"), TextColor: grey, MinSize: Size{Width: 300}},
+							Composite{Layout: Grid{Columns: 2, MarginsZero: true}, Children: []Widget{
+								listBtn("mine", &mine),
+								listBtn("fav", &fav),
+								listBtn("likes", &likes),
+								listBtn("history", &history),
+							}},
 							listBtn("messages", &p.messages),
-							listBtn("mine", &mine),
-							listBtn("fav", &fav),
-							listBtn("likes", &likes),
-							listBtn("history", &history),
 						},
 					},
 					GroupBox{
