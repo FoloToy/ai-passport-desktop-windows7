@@ -158,7 +158,6 @@ type playsPage struct {
 	syncText     *walk.Label
 	syncBar      *walk.ProgressBar
 	syncInfo     *walk.Label
-	banner       *walk.Label
 
 	// Online loading / retry state when no offline index exists yet.
 	onlineBox     *walk.Composite
@@ -220,7 +219,6 @@ func (p *playsPage) page() TabPage {
 					ComboBox{AssignTo: &p.sortBy, Model: []string{t("sort_newest"), t("sort_downloads"), t("sort_hearts")}, CurrentIndex: 0, OnCurrentIndexChanged: p.apply},
 					CheckBox{AssignTo: &p.onlyReady, Text: t("only_ready"), OnCheckedChanged: p.apply},
 					HSpacer{},
-					Label{AssignTo: &p.banner, TextColor: green, Visible: false},
 					PushButton{AssignTo: &p.refreshBtn, Text: t("refresh"), OnClicked: func() { p.loadOnline(true) }},
 				},
 			},
@@ -752,11 +750,6 @@ func (p *playsPage) refresh() {
 		}
 	}
 
-	up := c.Sync.Update()
-	setVisible(p.banner, up.Available && !running)
-	if up.Available {
-		setText(p.banner, i18n.BannerUpdate(up.Changes))
-	}
 	if pl := p.current(); pl != nil {
 		p.refreshFirmware(pl)
 	}
