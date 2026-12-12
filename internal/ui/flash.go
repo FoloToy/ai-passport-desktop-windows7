@@ -57,6 +57,7 @@ func runFlashDialog(a *app, pl *library.Play) {
 	tg := flashTarget{play: pl, title: i18n.Text(pl.Title), agree: t("flash_agree"),
 		start: func(port string) error { return a.c.StartFlash(pl.Slug, port) }}
 	if pl.Slug == core.InstallerSlug {
+		tg.title = t("sec_installer")
 		tg.note = t("installer_warn")
 	}
 	openFlash(a, tg)
