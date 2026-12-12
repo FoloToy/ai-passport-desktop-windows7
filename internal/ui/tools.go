@@ -19,10 +19,9 @@ import (
 // waitMax is how long a restore or backup waits for the device (pkg/device default).
 const waitMax = 150
 
-// toolsPage is 工具, laid out like the Android app minus NFC: the default play,
-// installing with a USB cable (local firmware, backup, my backups, factory
-// restore), the Play Installer, and the Bluetooth items, which are shown as
-// unavailable. The status of a backup or restore is on the right.
+// toolsPage holds the device tools (factory restore, backup, my backups,
+// local firmware, wireless installer, USB serial driver) embedded inside the
+// 设备 tab, matching the Android app's 3-tab architecture.
 type toolsPage struct {
 	a   *app
 	tab int
@@ -33,10 +32,9 @@ type toolsPage struct {
 	stopBtn        *walk.PushButton
 	fullBackup     *walk.CheckBox
 	backupDir      *walk.LineEdit
-	localBtn       *walk.PushButton
-	backupsBtn     *walk.PushButton
-	backBtn        *walk.PushButton
-	instBtn        *walk.PushButton
+	localBtn   *walk.PushButton
+	backupsBtn *walk.PushButton
+	instBtn    *walk.PushButton
 	instStatus     *walk.TextLabel
 	instWanted     bool
 
@@ -56,143 +54,92 @@ type toolsPage struct {
 	driverDone chan string
 }
 
-// toolRow is one entry of a section: a button with its explanation, or a
-// greyed-out entry marked "needs Bluetooth".
-func toolRow(assign **walk.PushButton, title, sub string, onClick walk.EventHandler) Widget {
-	ble := onClick == nil
-	if ble {
-		title += "（" + t("needs_ble") + "）"
+// widgets returns the Device Tools sections placed inside the 设备 tab.
+func (p *toolsPage) widgets() []Widget {
+	wrap := Size{Width: 320}
+	return []Widget{
+		GroupBox{
+			Title:  t("tools_title"),
+			Layout: VBox{},
+			Children: []Widget{
+				TextLabel{Text: t("tools_lead"), TextColor: grey, MinSize: wrap},
+				Composite{Layout: Grid{Columns: 2, MarginsZero: true}, Children: []Widget{
+					PushButton{AssignTo: &p.restoreBtn, Text: t("t_restore"), OnClicked: func() { p.restore() }},
+					PushButton{AssignTo: &p.instBtn, Text: t("t_installer"), OnClicked: func() { p.installInstaller() }},
+					PushButton{AssignTo: &p.backupBtn, Text: t("t_backup"), OnClicked: func() { p.backup() }},
+					PushButton{AssignTo: &p.backupsBtn, Text: t("t_backups"), OnClicked: func() { runBackups(p.a) }},
+					PushButton{AssignTo: &p.localBtn, Text: t("t_local"), OnClicked: func() { p.flashLocal() }},
+					PushButton{AssignTo: &p.stopBtn, Text: t("restore_stop"), Enabled: false, OnClicked: func() {
+						p.a.showError(p.a.c.CancelRestore())
+					}},
+				}},
+				TextLabel{AssignTo: &p.instStatus, TextColor: grey, MinSize: wrap, Visible: false},
+				Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
+					Label{Text: t("restore_variant") + "："},
+					ComboBox{
+						AssignTo: &p.restoreVariant,
+						Model: []string{
+							t("variant_auto"),
+							t("variant_standard_cn"),
+							t("variant_standard_intl"),
+							t("variant_motion_cn"),
+							t("variant_motion_intl"),
+							t("variant_trae"),
+						},
+						CurrentIndex: 0,
+						MinSize:      Size{Width: 220},
+					},
+					HSpacer{},
+				}},
+				CheckBox{AssignTo: &p.fullBackup, Text: t("r_full"), Checked: true, Alignment: AlignHNearVCenter},
+				TextLabel{Text: t("r_safety") + "  " + t("r_fw") + "：" + factory.Version, TextColor: grey, MinSize: wrap},
+			},
+		},
+		GroupBox{
+			Title:  t("r_backup_dir"),
+			Layout: HBox{},
+			Children: []Widget{
+				LineEdit{AssignTo: &p.backupDir, ReadOnly: true},
+				PushButton{Text: t("change"), OnClicked: p.chooseBackupDir},
+				PushButton{Text: t("open_backup"), OnClicked: func() { reveal(p.a.c.Settings.Get().Backups()) }},
+			},
+		},
+		GroupBox{
+			Title:  t("driver_title"),
+			Layout: VBox{},
+			Children: []Widget{
+				TextLabel{AssignTo: &p.driverText, MinSize: wrap},
+				Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
+					PushButton{AssignTo: &p.driverBtn, Text: t("driver_install"), OnClicked: p.installDriver},
+					HSpacer{},
+				}},
+			},
+		},
 	}
-	return Composite{Layout: HBox{MarginsZero: true, Alignment: AlignHNearVCenter}, Children: []Widget{
-		PushButton{AssignTo: assign, Text: title, MinSize: Size{Width: 210}, MaxSize: Size{Width: 210}, Enabled: !ble, OnClicked: onClick},
-		TextLabel{Text: sub, TextColor: grey, MinSize: Size{Width: 220}, StretchFactor: 1},
-	}}
 }
 
-func (p *toolsPage) page() TabPage {
-	wrap := Size{Width: 300}
-	var noBtn *walk.PushButton
-	return TabPage{
-		Title:  t("nav_tools"),
-		Layout: HBox{Alignment: AlignHNearVNear},
+// statusWidget returns the right-column live status and log panel for backup/restore jobs.
+func (p *toolsPage) statusWidget() Widget {
+	wrap := Size{Width: 260}
+	return GroupBox{
+		Title:  t("status"),
+		Layout: VBox{},
 		Children: []Widget{
-			ScrollView{
-				StretchFactor:   3,
-				HorizontalFixed: true,
-				Layout:          VBox{MarginsZero: true},
-				Children: []Widget{
-					TextLabel{Text: t("tools_lead"), MinSize: wrap},
-					GroupBox{
-						Title:  t("sec_default") + "（" + t("pill_default") + "）",
-						Layout: VBox{},
-						Children: []Widget{
-							TextLabel{Text: t("sec_default_info"), MinSize: wrap},
-							toolRow(&noBtn, t("t_edit_passport"), t("t_edit_passport_sub"), nil),
-							toolRow(&p.backBtn, t("t_passport_back"), t("t_passport_back_sub"), func() { p.restore() }),
-						},
-					},
-					GroupBox{
-						Title:  t("sec_usb"),
-						Layout: VBox{},
-						Children: []Widget{
-							toolRow(&p.localBtn, t("t_local"), t("t_local_sub"), func() { p.flashLocal() }),
-							toolRow(&p.backupBtn, t("t_backup"), t("t_backup_sub"), func() { p.backup() }),
-							toolRow(&p.backupsBtn, t("t_backups"), t("t_backups_sub"), func() { runBackups(p.a) }),
-							toolRow(&p.restoreBtn, t("t_restore"), t("t_restore_sub"), func() { p.restore() }),
-							Composite{Layout: VBox{Margins: Margins{Left: 220}}, Children: []Widget{
-								TextLabel{Text: "1. " + t("restore_step1") + "\r\n2. " + t("restore_step2"), MinSize: wrap},
-								Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-									Label{Text: t("restore_variant") + "："},
-									ComboBox{
-										AssignTo: &p.restoreVariant,
-										Model: []string{
-											t("variant_auto"),
-											t("variant_standard_cn"),
-											t("variant_standard_intl"),
-											t("variant_motion_cn"),
-											t("variant_motion_intl"),
-											t("variant_trae"),
-										},
-										CurrentIndex: 0,
-										MinSize:      Size{Width: 220},
-									},
-									HSpacer{},
-								}},
-								CheckBox{AssignTo: &p.fullBackup, Text: t("r_full"), Checked: true, Alignment: AlignHNearVCenter},
-								TextLabel{Text: t("r_safety"), TextColor: grey, MinSize: wrap},
-								Label{Text: t("r_fw") + "：" + factory.Version, TextColor: grey},
-								Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-									PushButton{AssignTo: &p.stopBtn, Text: t("restore_stop"), Enabled: false, OnClicked: func() {
-										p.a.showError(p.a.c.CancelRestore())
-									}},
-									HSpacer{},
-								}},
-							}},
-						},
-					},
-					GroupBox{
-						Title:  t("sec_installer"),
-						Layout: VBox{},
-						Children: []Widget{
-							toolRow(&p.instBtn, t("t_installer"), t("t_installer_sub"), func() { p.installInstaller() }),
-							TextLabel{AssignTo: &p.instStatus, TextColor: grey, MinSize: wrap, Visible: false},
-							toolRow(&noBtn, t("t_installer_wifi"), t("t_installer_wifi_sub"), nil),
-						},
-					},
-					GroupBox{
-						Title:  t("sec_blufi"),
-						Layout: VBox{},
-						Children: []Widget{
-							toolRow(&noBtn, t("t_blufi"), t("t_blufi_sub"), nil),
-						},
-					},
-					GroupBox{
-						Title:  t("r_backup_dir"),
-						Layout: HBox{},
-						Children: []Widget{
-							LineEdit{AssignTo: &p.backupDir, ReadOnly: true},
-							PushButton{Text: t("change"), OnClicked: p.chooseBackupDir},
-							PushButton{Text: t("open_backup"), OnClicked: func() { reveal(p.a.c.Settings.Get().Backups()) }},
-						},
-					},
-					GroupBox{
-						Title:  t("driver_title"),
-						Layout: VBox{},
-						Children: []Widget{
-							TextLabel{AssignTo: &p.driverText, MinSize: wrap},
-							Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-								PushButton{AssignTo: &p.driverBtn, Text: t("driver_install"), OnClicked: p.installDriver},
-								HSpacer{},
-							}},
-						},
-					},
-				},
-			},
-			Composite{
-				StretchFactor: 2,
-				Layout:        VBox{MarginsZero: true},
-				Children: []Widget{GroupBox{
-					Title:  t("status"),
-					Layout: VBox{},
-					Children: []Widget{
-						Label{AssignTo: &p.stage, Font: uiFont(12, true)},
-						TextLabel{AssignTo: &p.sub, MinSize: wrap},
-						TextLabel{AssignTo: &p.hint, TextColor: red, MinSize: wrap},
-						ProgressBar{AssignTo: &p.bar, MaxValue: 100},
-						TextLabel{AssignTo: &p.saved, MinSize: wrap},
-						Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-							PushButton{AssignTo: &p.openBtn, Text: t("open_backup"), Visible: false, OnClicked: func() {
-								if dir, err := p.a.c.RevealPath("restore-session", ""); err == nil {
-									reveal(dir)
-								}
-							}},
-							HSpacer{},
-						}},
-						Label{Text: t("log"), TextColor: grey},
-						TextEdit{AssignTo: &p.logView, ReadOnly: true, VScroll: true, MinSize: Size{Height: 200}},
-					},
-				}, VSpacer{}},
-			},
+			Label{AssignTo: &p.stage, Font: uiFont(12, true)},
+			TextLabel{AssignTo: &p.sub, MinSize: wrap},
+			TextLabel{AssignTo: &p.hint, TextColor: red, MinSize: wrap},
+			ProgressBar{AssignTo: &p.bar, MaxValue: 100},
+			TextLabel{AssignTo: &p.saved, MinSize: wrap},
+			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
+				PushButton{AssignTo: &p.openBtn, Text: t("open_backup"), Visible: false, OnClicked: func() {
+					if dir, err := p.a.c.RevealPath("restore-session", ""); err == nil {
+						reveal(dir)
+					}
+				}},
+				HSpacer{},
+			}},
+			Label{Text: t("log"), TextColor: grey},
+			TextEdit{AssignTo: &p.logView, ReadOnly: true, VScroll: true, MinSize: Size{Height: 220}},
 		},
 	}
 }
@@ -321,7 +268,7 @@ func (p *toolsPage) refresh() {
 	c := p.a.c
 	st := c.Flash.Snapshot()
 	busy := st.Active || (c.Sync.Running() && c.Sync.Snapshot().Kind == "move")
-	for _, b := range []*walk.PushButton{p.backupBtn, p.restoreBtn, p.backBtn, p.localBtn, p.instBtn} {
+	for _, b := range []*walk.PushButton{p.backupBtn, p.restoreBtn, p.localBtn, p.instBtn} {
 		setEnabled(b, !busy)
 	}
 	setEnabled(p.restoreVariant, !busy)

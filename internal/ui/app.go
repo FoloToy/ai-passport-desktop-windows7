@@ -88,8 +88,9 @@ func Run(c *core.Core, acct *account.Client) error {
 	a := &app{c: c, acct: acct, device: &devicePage{}, plays: &playsPage{}, tools: &toolsPage{}, me: &mePage{}, settings: &settingsPage{},
 		eng: map[string]*engagement{}, done: make(chan struct{})}
 	a.device.a, a.plays.a, a.tools.a, a.me.a, a.settings.a = a, a, a, a, a
-	// Tab order as in the Android app: 设备 / 玩法 / 工具 / 我的.
-	a.device.tab, a.plays.tab, a.tools.tab, a.me.tab = 0, 1, 2, 3
+	// Streamlined 3-tab architecture matching Android: 设备 / 玩法 / 我的 (tools live on 设备).
+	a.device.tab, a.plays.tab, a.me.tab = 0, 1, 2
+	a.tools.tab = a.device.tab
 
 	err := MainWindow{
 		AssignTo: &a.mw,
@@ -104,7 +105,6 @@ func Run(c *core.Core, acct *account.Client) error {
 				Pages: []TabPage{
 					a.device.page(),
 					a.plays.page(),
-					a.tools.page(),
 					a.me.page(),
 				},
 			},
@@ -122,6 +122,16 @@ func Run(c *core.Core, acct *account.Client) error {
 			_ = a.mw.SetIcon(icon)
 		}
 	}
+	setTabIcon := func(idx int, data []byte) {
+		if img, _, err := image.Decode(bytes.NewReader(data)); err == nil {
+			if icon, err := walk.NewIconFromImageForDPI(img, a.mw.DPI()); err == nil {
+				_ = a.tabs.Pages().At(idx).SetImage(icon)
+			}
+		}
+	}
+	setTabIcon(a.device.tab, assets.TabDevice)
+	setTabIcon(a.plays.tab, assets.TabPlays)
+	setTabIcon(a.me.tab, assets.TabMe)
 	a.version.SetText(t("version") + " " + c.Version)
 
 	a.mw.Closing().Attach(func(canceled *bool, _ walk.CloseReason) {
