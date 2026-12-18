@@ -17,7 +17,7 @@ import (
 
 // flashLocal installs a firmware file the user picks (工具 › 安装本地固件).
 func (p *toolsPage) flashLocal() {
-	dlg := &walk.FileDialog{Title: t("file_choose"), Filter: t("file_filter") + " (*.bin)|*.bin|" + t("file_all") + " (*.*)|*.*"}
+	dlg := &walk.FileDialog{Title: t("file_choose"), Filter: t("file_filter") + " (*.bin;*.zip)|*.bin;*.zip|" + t("file_all") + " (*.*)|*.*"}
 	if ok, err := dlg.ShowOpen(p.a.mw); err != nil || !ok || dlg.FilePath == "" {
 		return
 	}
