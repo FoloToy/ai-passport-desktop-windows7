@@ -144,13 +144,33 @@ func (a *app) signOut() {
 
 // openSite opens one of the community pages the app links to.
 func (a *app) openSite(target string) {
+	origin := strings.TrimRight(a.c.Sync.Client.Origin, "/")
+	isGlobal := strings.Contains(origin, "folotoy.com")
+	if target == "terms" || target == "privacy" || target == "terms-en" || target == "privacy-en" {
+		kind := strings.TrimSuffix(target, "-en")
+		en := i18n.Current() == "en"
+		var path string
+		if isGlobal {
+			if en {
+				path = "/legal/" + kind + "/"
+			} else {
+				path = "/zh/legal/" + kind + "/"
+			}
+		} else {
+			if en {
+				path = "/en/legal/" + kind + "/"
+			} else {
+				path = "/legal/" + kind + "/"
+			}
+		}
+		openURL(origin + path)
+		return
+	}
 	pages := map[string]string{
-		"terms": "/legal/terms/", "privacy": "/legal/privacy/",
-		"terms-en": "/en/legal/terms/", "privacy-en": "/en/legal/privacy/",
 		"account": "/account/", "creator": "/creators/",
 	}
 	if p, ok := pages[target]; ok {
-		openURL(strings.TrimRight(a.c.Sync.Client.Origin, "/") + p)
+		openURL(origin + p)
 	}
 }
 
