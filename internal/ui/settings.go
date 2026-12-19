@@ -35,6 +35,7 @@ type settingsPage struct {
 	lang        *walk.ComboBox
 	langNote    *walk.Label
 	langReady   bool
+	operatorLbl *walk.Label
 
 	// App self-update check against public TOS CDN releases.json (windows7 product).
 	appUpdateBtn      *walk.PushButton
@@ -120,6 +121,7 @@ func (p *settingsPage) widgets() []Widget {
 					Text:        settings.ProductName() + "（" + t("edition") + "）  " + t("version") + " " + p.a.c.Version,
 					OnMouseDown: func(x, y int, button walk.MouseButton) { p.versionTap() },
 				},
+				Label{AssignTo: &p.operatorLbl, TextColor: grey},
 				Label{Text: t("factory_fw") + "：" + factory.Version, TextColor: grey},
 				Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
 					PushButton{AssignTo: &p.appUpdateBtn, Text: t("app_update_check"), OnClicked: p.checkAppUpdate},
@@ -426,6 +428,11 @@ func yesNo(yes bool) string {
 func (p *settingsPage) refresh() {
 	p.refreshBatch()
 	c := p.a.c
+	if c.Settings.Get().EffectiveOrigin() == settings.OriginGlobal {
+		setText(p.operatorLbl, t("operator_label")+"："+t("operator_global"))
+	} else {
+		setText(p.operatorLbl, t("operator_label")+"："+t("operator_cn"))
+	}
 	info := c.LibraryInfo()
 	shownDir := info.Dir
 	if shownDir == "" {
