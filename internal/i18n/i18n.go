@@ -158,7 +158,12 @@ var native = map[string][2]string{
 	"variant_standard_intl": {"AI Passport 标准版（海外）", "AI Passport Standard (Global)"},
 	"variant_motion_cn":     {"AI Passport Motion（国内）", "AI Passport Motion (China)"},
 	"variant_motion_intl":   {"AI Passport Motion（海外）", "AI Passport Motion (Global)"},
-	"variant_trae":          {"TRAE 定制版", "TRAE Edition"},
+	"variant_trae":          {"TRAE 联名定制版（活动）", "TRAE Edition (Partner)"},
+	"variant_jd":            {"京东 Joy 联名版（活动）", "JD Edition (Partner)"},
+	"variant_watcha":        {"Watcha 活动定制版（活动）", "Watcha Event Edition"},
+	"variant_sn_ph":         {"输入设备 SN 自动高亮推荐（选填）", "Enter 12-hex SN to highlight match (optional)"},
+	"variant_sn_btn":        {"按 SN 匹配", "Match SN"},
+	"variant_matched":       {"★ 已匹配推荐：", "★ Matched: "},
 }
 
 // Lang is "zh" or "en".

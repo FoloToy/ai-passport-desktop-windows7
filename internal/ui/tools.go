@@ -3,6 +3,8 @@
 package ui
 
 import (
+	"context"
+	"net/http"
 	"strings"
 	"time"
 
@@ -29,6 +31,10 @@ type toolsPage struct {
 	backupBtn      *walk.PushButton
 	restoreBtn     *walk.PushButton
 	restoreVariant *walk.ComboBox
+	restoreSnEdit  *walk.LineEdit
+	restoreSnBtn   *walk.PushButton
+	restoreMatch   *walk.TextLabel
+	matchedVariant string
 	stopBtn        *walk.PushButton
 	fullBackup     *walk.CheckBox
 	backupDir      *walk.LineEdit
@@ -75,19 +81,17 @@ func (p *toolsPage) widgets() []Widget {
 				}},
 				TextLabel{AssignTo: &p.instStatus, TextColor: grey, MinSize: wrap, Visible: false},
 				Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
+					LineEdit{AssignTo: &p.restoreSnEdit, CueBanner: t("variant_sn_ph")},
+					PushButton{AssignTo: &p.restoreSnBtn, Text: t("variant_sn_btn"), OnClicked: p.lookupSn},
+				}},
+				TextLabel{AssignTo: &p.restoreMatch, TextColor: walk.RGB(0x0a, 0x8a, 0x49), MinSize: wrap, Visible: false},
+				Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
 					Label{Text: t("restore_variant") + "："},
 					ComboBox{
-						AssignTo: &p.restoreVariant,
-						Model: []string{
-							t("variant_auto"),
-							t("variant_standard_cn"),
-							t("variant_standard_intl"),
-							t("variant_motion_cn"),
-							t("variant_motion_intl"),
-							t("variant_trae"),
-						},
+						AssignTo:     &p.restoreVariant,
+						Model:        p.variantLabels(""),
 						CurrentIndex: 0,
-						MinSize:      Size{Width: 220},
+						MinSize:      Size{Width: 260},
 					},
 					HSpacer{},
 				}},
@@ -162,15 +166,77 @@ func (p *toolsPage) backup() {
 	p.a.showError(p.a.c.StartBackup())
 }
 
-func (p *toolsPage) selectedVariant() string {
-	variants := []string{
+func (p *toolsPage) variantKeys() []string {
+	return []string{
 		"",
 		string(factory.VariantStandardCN),
 		string(factory.VariantStandardIntl),
 		string(factory.VariantMotionCN),
 		string(factory.VariantMotionIntl),
 		string(factory.VariantTrae),
+		string(factory.VariantJD),
+		string(factory.VariantWatcha),
 	}
+}
+
+func (p *toolsPage) variantLabels(matched string) []string {
+	base := []string{
+		t("variant_auto"),
+		t("variant_standard_cn"),
+		t("variant_standard_intl"),
+		t("variant_motion_cn"),
+		t("variant_motion_intl"),
+		t("variant_trae"),
+		t("variant_jd"),
+		t("variant_watcha"),
+	}
+	keys := p.variantKeys()
+	for i, k := range keys {
+		if matched != "" && k == matched {
+			base[i] = t("variant_matched") + base[i]
+		}
+	}
+	return base
+}
+
+func (p *toolsPage) lookupSn() {
+	if p.restoreSnEdit == nil {
+		return
+	}
+	raw := strings.TrimSpace(p.restoreSnEdit.Text())
+	sn := strings.ToLower(strings.NewReplacer(":", "", "-", "", " ", "").Replace(raw))
+	if len(sn) != 12 {
+		return
+	}
+	origin := p.a.c.Settings.Get().EffectiveOrigin()
+	go func() {
+		prod := factory.LookupProduct(context.Background(), &http.Client{Timeout: 8 * time.Second}, origin, "", sn)
+		p.a.mw.Synchronize(func() {
+			if prod == "unknown" {
+				p.matchedVariant = ""
+				setVisible(p.restoreMatch, false)
+				return
+			}
+			v := string(factory.ResolveVariant(prod, factory.IsIntlOrigin(origin)))
+			p.matchedVariant = v
+			labels := p.variantLabels(v)
+			if p.restoreVariant != nil {
+				_ = p.restoreVariant.SetModel(labels)
+				for i, k := range p.variantKeys() {
+					if k == v {
+						_ = p.restoreVariant.SetCurrentIndex(i)
+						setText(p.restoreMatch, labels[i])
+						setVisible(p.restoreMatch, true)
+						break
+					}
+				}
+			}
+		})
+	}()
+}
+
+func (p *toolsPage) selectedVariant() string {
+	variants := p.variantKeys()
 	if p.restoreVariant != nil {
 		if i := p.restoreVariant.CurrentIndex(); i >= 0 && i < len(variants) {
 			return variants[i]
