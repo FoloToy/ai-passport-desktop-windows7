@@ -113,7 +113,7 @@ var native = map[string][2]string{
 	"dev_last_play_n":       {"上次安装：%s", "Last installed: %s"},
 	"dev_seen_n":            {"上次连接：%s", "Last connected: %s"},
 	"help_item1":            {"换一根能传数据的 USB 线（有些线只能充电），直接插在电脑上，不要经过扩展坞。", "Use a USB cable that carries data (some only charge), plugged straight into the computer rather than a hub."},
-	"help_item2":            {"设备开着机时一般能直接认出；认不出时，按住 BOOT 键再插上数据线，进入下载模式。", "A running device is usually found right away. If it isn't, hold BOOT while you plug in the cable to enter download mode."},
+	"help_item2":            {"请确认设备已开机；认不出时请关闭其他串口工具，重新插拔数据线或换一个 USB 口。", "Make sure the device is powered on. If not detected, close other serial tools, replug the cable, or try another USB port."},
 	"help_item3":            {"Windows 7/8 第一次使用前要安装一次串口驱动：在「设备」页点“安装驱动”。", "Windows 7 and 8 need the USB serial driver once: click “Install driver” on the Device tab."},
 	"help_item4":            {"装好驱动后，在“设备管理器”的“端口 (COM 和 LPT)”里能看到设备；看不到时重新插拔一次。", "With the driver installed, the device shows under “Ports (COM & LPT)” in Device Manager. If it doesn't, unplug it and plug it back in."},
 	"help_item5":            {"刷机失败、设备无法启动时，可以在「设备」页的「设备工具」里恢复出厂。", "If installing fails or the device won't start, restore the default play from Device Tools on the Device tab."},
