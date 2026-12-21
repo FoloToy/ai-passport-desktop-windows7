@@ -3,7 +3,7 @@ module github.com/FoloToy/ai-passport-desktop-windows7
 go 1.26.0
 
 require (
-	github.com/FoloToy/ai-passport-desktop v0.10.6-0.20261219131927-45c8e29f5f95
+	github.com/FoloToy/ai-passport-desktop v0.10.10-0.20261221154811-116838de7538
 	github.com/lxn/walk v0.0.0-20210112085537-c389da54e794
 	github.com/lxn/win v0.0.0-20210218163916-a377121e959e
 	golang.org/x/image v0.48.0
