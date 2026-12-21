@@ -54,7 +54,7 @@ var native = map[string][2]string{
 	"select_play":          {"在左边选择一个玩法。", "Pick an app on the left."},
 	"fetch_btn":            {"下载固件", "Download firmware"},
 	"fetching":             {"正在下载固件…", "Downloading firmware…"},
-	"fetch_done":           {"固件已下载，可以刷入了。", "Firmware downloaded. You can install it now."},
+	"fetch_done":           {"固件已下载，可以安装了。", "Firmware downloaded. You can install it now."},
 	"port_label":           {"设备", "Device"},
 	"choose_port":          {"请选择设备。", "Choose a device."},
 	"close":                {"关闭", "Close"},
@@ -95,7 +95,7 @@ var native = map[string][2]string{
 	"updated_at":           {"更新于", "Updated"},
 	"published_at":         {"发布于", "Published"},
 	"never_synced":         {"玩法库还没有下载。", "The library has not been downloaded yet."},
-	"plays_summary":        {"共 %d 款玩法，%d 款可刷入", "%d apps, %d installable"},
+	"plays_summary":        {"共 %d 款玩法，%d 款可安装", "%d apps, %d installable"},
 	"synced_at":            {"上次更新：%s", "Last update: %s"},
 	// The account, the Me tab and the tools (formatted texts of community.js and tools.js).
 	"welcome_back_n":        {"欢迎，%s", "Welcome, %s"},
