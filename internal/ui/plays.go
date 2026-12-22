@@ -5,6 +5,7 @@ package ui
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"io"
 	"net/http"
@@ -140,6 +141,7 @@ func matchesDeviceFilter(p *library.Play, mode int) bool {
 type filter struct {
 	name     string
 	category string
+	tag      string
 	topic    map[int]bool
 }
 
@@ -165,6 +167,18 @@ type playsPage struct {
 	retryBtn      *walk.PushButton
 	onlineLoading bool
 	onlineSeq     int
+
+	// Server-side pagination state for online mode.
+	pageBar       *walk.Composite
+	pageInfo      *walk.Label
+	loadMoreBtn   *walk.PushButton
+	onlinePlays   []library.Play
+	onlineTotal   int
+	onlineHasMore bool
+	pageLoading   bool
+	pageSeq       int
+	searchTimer   *time.Timer
+	suppressQuery bool
 
 	browse    *walk.Splitter
 	table     *walk.TableView
@@ -213,10 +227,10 @@ func (p *playsPage) page() TabPage {
 			Composite{
 				Layout: HBox{MarginsZero: true},
 				Children: []Widget{
-					LineEdit{AssignTo: &p.search, CueBanner: t("search_ph"), MinSize: Size{Width: 200}, MaxSize: Size{Width: 340}, OnTextChanged: p.apply},
-					ComboBox{AssignTo: &p.category, MinSize: Size{Width: 150}, OnCurrentIndexChanged: p.apply},
-					ComboBox{AssignTo: &p.deviceFilter, Model: []string{t("dev_filter_all"), t("dev_filter_motion"), t("dev_filter_standard")}, CurrentIndex: 0, MinSize: Size{Width: 100}, OnCurrentIndexChanged: p.apply},
-					ComboBox{AssignTo: &p.sortBy, Model: []string{t("sort_newest"), t("sort_downloads"), t("sort_hearts")}, CurrentIndex: 0, OnCurrentIndexChanged: p.apply},
+					LineEdit{AssignTo: &p.search, CueBanner: t("search_ph"), MinSize: Size{Width: 200}, MaxSize: Size{Width: 340}, OnTextChanged: p.onSearchChanged},
+					ComboBox{AssignTo: &p.category, MinSize: Size{Width: 150}, OnCurrentIndexChanged: p.onFilterChanged},
+					ComboBox{AssignTo: &p.deviceFilter, Model: []string{t("dev_filter_all"), t("dev_filter_motion"), t("dev_filter_standard")}, CurrentIndex: 0, MinSize: Size{Width: 100}, OnCurrentIndexChanged: p.onFilterChanged},
+					ComboBox{AssignTo: &p.sortBy, Model: []string{t("sort_newest"), t("sort_downloads"), t("sort_hearts")}, CurrentIndex: 0, OnCurrentIndexChanged: p.onFilterChanged},
 					CheckBox{AssignTo: &p.onlyReady, Text: t("only_ready"), OnCheckedChanged: p.apply},
 					HSpacer{},
 					PushButton{AssignTo: &p.refreshBtn, Text: t("refresh"), OnClicked: func() { p.loadOnline(true) }},
@@ -253,22 +267,38 @@ func (p *playsPage) page() TabPage {
 				AssignTo:      &p.browse,
 				StretchFactor: 1,
 				Children: []Widget{
-					TableView{
-						AssignTo:            &p.table,
-						StretchFactor:       3,
-						AlternatingRowBG:    true,
-						LastColumnStretched: true,
-						Columns: []TableViewColumn{
-							{Title: t("col_name"), Width: 230},
-							{Title: t("col_category"), Width: 110},
-							{Title: t("col_author"), Width: 110},
-							{Title: t("col_downloads"), Width: 70, Alignment: AlignFar},
-							{Title: t("col_updated"), Width: 90},
-							{Title: t("col_status"), Width: 70},
+					Composite{
+						StretchFactor: 3,
+						Layout:        VBox{MarginsZero: true},
+						Children: []Widget{
+							TableView{
+								AssignTo:            &p.table,
+								StretchFactor:       1,
+								AlternatingRowBG:    true,
+								LastColumnStretched: true,
+								Columns: []TableViewColumn{
+									{Title: t("col_name"), Width: 230},
+									{Title: t("col_category"), Width: 110},
+									{Title: t("col_author"), Width: 110},
+									{Title: t("col_downloads"), Width: 70, Alignment: AlignFar},
+									{Title: t("col_updated"), Width: 90},
+									{Title: t("col_status"), Width: 70},
+								},
+								Model:                 p.model,
+								OnCurrentIndexChanged: p.selectRow,
+								OnItemActivated:       p.flashSelected,
+							},
+							Composite{
+								AssignTo: &p.pageBar,
+								Visible:  false,
+								Layout:   HBox{MarginsZero: true},
+								Children: []Widget{
+									Label{AssignTo: &p.pageInfo, TextColor: grey},
+									HSpacer{},
+									PushButton{AssignTo: &p.loadMoreBtn, Text: t("online_load_more"), OnClicked: func() { p.queryOnlinePage(true) }},
+								},
+							},
 						},
-						Model:                 p.model,
-						OnCurrentIndexChanged: p.selectRow,
-						OnItemActivated:       p.flashSelected,
 					},
 					Composite{
 						StretchFactor: 2,
@@ -416,19 +446,197 @@ func (p *playsPage) setIndex(idx *library.Index) {
 		for _, id := range tp.IDs {
 			ids[id] = true
 		}
-		p.filters = append(p.filters, filter{name: t("topics") + "：" + i18n.Text(tp.Name), topic: ids})
+		label := t("topics") + "：" + i18n.Text(tp.Name)
+		if tp.Count > 0 {
+			label += "（" + strconv.Itoa(tp.Count) + "）"
+		}
+		p.filters = append(p.filters, filter{name: label, tag: tp.Tag, topic: ids})
 	}
 	names := make([]string, len(p.filters))
 	for i, f := range p.filters {
 		names[i] = f.name
 	}
 	cur := p.category.CurrentIndex()
+	p.suppressQuery = true
 	_ = p.category.SetModel(names)
 	if cur < 0 || cur >= len(names) {
 		cur = 0
 	}
 	_ = p.category.SetCurrentIndex(cur)
+	p.suppressQuery = false
+
+	if idx.Online {
+		p.onlinePlays = append([]library.Play(nil), idx.Plays...)
+		p.onlineTotal = idx.Total
+		if p.onlineTotal == 0 {
+			p.onlineTotal = len(p.onlinePlays)
+		}
+		p.onlineHasMore = idx.HasMore
+		p.pageLoading = false
+		setVisible(p.pageBar, true)
+		if p.hasActiveOnlineFilter() {
+			p.queryOnlinePage(false)
+			return
+		}
+	} else {
+		p.onlinePlays = nil
+		p.onlineTotal = 0
+		p.onlineHasMore = false
+		p.pageLoading = false
+		setVisible(p.pageBar, false)
+	}
 	p.apply()
+}
+
+func (p *playsPage) hasActiveOnlineFilter() bool {
+	if p.search != nil && strings.TrimSpace(p.search.Text()) != "" {
+		return true
+	}
+	if p.category != nil && p.category.CurrentIndex() > 0 {
+		return true
+	}
+	if p.deviceFilter != nil && p.deviceFilter.CurrentIndex() > 0 {
+		return true
+	}
+	if p.sortBy != nil && p.sortBy.CurrentIndex() > 0 {
+		return true
+	}
+	return false
+}
+
+func (p *playsPage) onSearchChanged() {
+	if p.index == nil || !p.index.Online {
+		p.apply()
+		return
+	}
+	if p.searchTimer != nil {
+		p.searchTimer.Stop()
+	}
+	p.searchTimer = time.AfterFunc(260*time.Millisecond, func() {
+		p.a.mw.Synchronize(func() { p.queryOnlinePage(false) })
+	})
+}
+
+func (p *playsPage) onFilterChanged() {
+	if p.suppressQuery {
+		return
+	}
+	if p.index != nil && p.index.Online {
+		p.queryOnlinePage(false)
+		return
+	}
+	p.apply()
+}
+
+func (p *playsPage) onlineQuery(offset int) syncer.OnlineQuery {
+	q := syncer.OnlineQuery{Limit: 30, Offset: offset}
+	if p.search != nil {
+		q.Q = strings.TrimSpace(p.search.Text())
+	}
+	if i := p.category.CurrentIndex(); i >= 0 && i < len(p.filters) {
+		f := p.filters[i]
+		q.Category = f.category
+		q.Tag = f.tag
+	}
+	if p.deviceFilter != nil {
+		switch p.deviceFilter.CurrentIndex() {
+		case 1:
+			q.Device = "motion"
+		case 2:
+			q.Device = "standard"
+		}
+	}
+	if p.sortBy != nil {
+		switch p.sortBy.CurrentIndex() {
+		case 1:
+			q.Sort = "downloads"
+		case 2:
+			q.Sort = "hearts"
+		default:
+			q.Sort = "newest"
+		}
+	}
+	return q
+}
+
+func (p *playsPage) updatePageBar() {
+	if p.index == nil || !p.index.Online {
+		setVisible(p.pageBar, false)
+		return
+	}
+	setVisible(p.pageBar, true)
+	setText(p.pageInfo, fmt.Sprintf(t("online_showing_n"), len(p.onlinePlays), p.onlineTotal))
+	if p.pageLoading {
+		setText(p.loadMoreBtn, t("online_loading_more"))
+		setEnabled(p.loadMoreBtn, false)
+		setVisible(p.loadMoreBtn, true)
+	} else {
+		setText(p.loadMoreBtn, t("online_load_more"))
+		setEnabled(p.loadMoreBtn, p.onlineHasMore)
+		setVisible(p.loadMoreBtn, p.onlineHasMore)
+	}
+}
+
+func (p *playsPage) queryOnlinePage(appendMode bool) {
+	if p.index == nil || !p.index.Online {
+		return
+	}
+	if appendMode && (p.pageLoading || !p.onlineHasMore) {
+		return
+	}
+	if !appendMode && !p.hasActiveOnlineFilter() && len(p.index.Plays) > 0 {
+		p.pageSeq++
+		p.onlinePlays = append([]library.Play(nil), p.index.Plays...)
+		p.onlineTotal = p.index.Total
+		p.onlineHasMore = p.index.HasMore
+		p.pageLoading = false
+		p.apply()
+		return
+	}
+	p.pageSeq++
+	seq := p.pageSeq
+	offset := 0
+	if appendMode {
+		offset = len(p.onlinePlays)
+	}
+	query := p.onlineQuery(offset)
+	p.pageLoading = true
+	p.updatePageBar()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+		page, err := p.a.c.QueryPlays(ctx, query)
+		p.a.mw.Synchronize(func() {
+			if seq != p.pageSeq {
+				return
+			}
+			p.pageLoading = false
+			if err != nil || page == nil {
+				p.updatePageBar()
+				if err != nil {
+					p.a.showError(err)
+				}
+				return
+			}
+			if appendMode {
+				seen := make(map[int]bool, len(p.onlinePlays))
+				for _, x := range p.onlinePlays {
+					seen[x.ID] = true
+				}
+				for _, x := range page.Plays {
+					if !seen[x.ID] {
+						seen[x.ID] = true
+						p.onlinePlays = append(p.onlinePlays, x)
+					}
+				}
+			} else {
+				p.onlinePlays = append([]library.Play(nil), page.Plays...)
+			}
+			p.onlineTotal = page.Total
+			p.onlineHasMore = page.HasMore && len(page.Plays) > 0
+			p.apply()
+		})
+	}()
 }
 
 // apply filters and sorts the plays into the table, keeping the selection.
@@ -436,46 +644,60 @@ func (p *playsPage) apply() {
 	if p.index == nil || p.model == nil || p.table == nil {
 		return
 	}
-	q := strings.ToLower(strings.TrimSpace(p.search.Text()))
-	f := filter{}
-	if i := p.category.CurrentIndex(); i >= 0 && i < len(p.filters) {
-		f = p.filters[i]
-	}
-	devMode := 0
-	if p.deviceFilter != nil && p.deviceFilter.CurrentIndex() > 0 {
-		devMode = p.deviceFilter.CurrentIndex()
-	}
 	only := p.onlyReady.Checked()
 	rows := p.model.rows[:0:0]
-	for i := range p.index.Plays {
-		pl := &p.index.Plays[i]
-		if pl.Removed && !pl.Ready {
-			continue
+	if p.index.Online {
+		for i := range p.onlinePlays {
+			pl := &p.onlinePlays[i]
+			if pl.Removed && !pl.Ready {
+				continue
+			}
+			if only && !(pl.Ready || p.model.ready[pl.Slug]) {
+				continue
+			}
+			rows = append(rows, pl)
 		}
-		if f.category != "" && pl.Category != f.category {
-			continue
+		p.updatePageBar()
+	} else {
+		q := strings.ToLower(strings.TrimSpace(p.search.Text()))
+		f := filter{}
+		if i := p.category.CurrentIndex(); i >= 0 && i < len(p.filters) {
+			f = p.filters[i]
 		}
-		if f.topic != nil && !f.topic[pl.ID] {
-			continue
+		devMode := 0
+		if p.deviceFilter != nil && p.deviceFilter.CurrentIndex() > 0 {
+			devMode = p.deviceFilter.CurrentIndex()
 		}
-		if !matchesDeviceFilter(pl, devMode) {
-			continue
+		for i := range p.index.Plays {
+			pl := &p.index.Plays[i]
+			if pl.Removed && !pl.Ready {
+				continue
+			}
+			if f.category != "" && pl.Category != f.category {
+				continue
+			}
+			if f.topic != nil && !f.topic[pl.ID] {
+				continue
+			}
+			if !matchesDeviceFilter(pl, devMode) {
+				continue
+			}
+			if only && !(pl.Ready || p.model.ready[pl.Slug]) {
+				continue
+			}
+			if q != "" && !matches(pl, q) {
+				continue
+			}
+			rows = append(rows, pl)
 		}
-		if only && !(pl.Ready || p.model.ready[pl.Slug]) {
-			continue
+		switch p.sortBy.CurrentIndex() {
+		case 1:
+			sort.SliceStable(rows, func(i, j int) bool { return rows[i].Downloads > rows[j].Downloads })
+		case 2:
+			sort.SliceStable(rows, func(i, j int) bool { return rows[i].Hearts > rows[j].Hearts })
+		default:
+			sort.SliceStable(rows, func(i, j int) bool { return rows[i].PublishedAt > rows[j].PublishedAt })
 		}
-		if q != "" && !matches(pl, q) {
-			continue
-		}
-		rows = append(rows, pl)
-	}
-	switch p.sortBy.CurrentIndex() {
-	case 1:
-		sort.SliceStable(rows, func(i, j int) bool { return rows[i].Downloads > rows[j].Downloads })
-	case 2:
-		sort.SliceStable(rows, func(i, j int) bool { return rows[i].Hearts > rows[j].Hearts })
-	default:
-		sort.SliceStable(rows, func(i, j int) bool { return rows[i].PublishedAt > rows[j].PublishedAt })
 	}
 	p.model.rows = rows
 	p.model.PublishRowsReset()
