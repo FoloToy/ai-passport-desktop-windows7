@@ -45,3 +45,13 @@ func TestFallbacks(t *testing.T) {
 		t.Fatal("Pick is wrong")
 	}
 }
+
+func TestMotionRestoreLabel(t *testing.T) {
+	defer Set("zh")
+	for lang, want := range map[Lang]string{"zh": "Motion 体感版", "en": "Motion Edition"} {
+		Set(lang)
+		if got := T("variant_motion"); got != want {
+			t.Errorf("Motion label for %s = %q, want %q", lang, got, want)
+		}
+	}
+}
