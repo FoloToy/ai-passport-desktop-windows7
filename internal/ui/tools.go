@@ -38,9 +38,9 @@ type toolsPage struct {
 	stopBtn        *walk.PushButton
 	fullBackup     *walk.CheckBox
 	backupDir      *walk.LineEdit
-	localBtn   *walk.PushButton
-	backupsBtn *walk.PushButton
-	instBtn    *walk.PushButton
+	localBtn       *walk.PushButton
+	backupsBtn     *walk.PushButton
+	instBtn        *walk.PushButton
 	instStatus     *walk.TextLabel
 	instWanted     bool
 
@@ -171,8 +171,7 @@ func (p *toolsPage) variantKeys() []string {
 		"",
 		string(factory.VariantStandardCN),
 		string(factory.VariantStandardIntl),
-		string(factory.VariantMotionCN),
-		string(factory.VariantMotionIntl),
+		string(factory.VariantMotion),
 		string(factory.VariantTrae),
 		string(factory.VariantJD),
 		string(factory.VariantWatcha),
@@ -184,8 +183,7 @@ func (p *toolsPage) variantLabels(matched string) []string {
 		t("variant_auto"),
 		t("variant_standard_cn"),
 		t("variant_standard_intl"),
-		t("variant_motion_cn"),
-		t("variant_motion_intl"),
+		t("variant_motion"),
 		t("variant_trae"),
 		t("variant_jd"),
 		t("variant_watcha"),
