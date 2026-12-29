@@ -89,10 +89,23 @@ go get github.com/FoloToy/ai-passport-desktop@<commit 或 tag> && go mod tidy
 - 账号和统计与桌面版、安卓一致：登录只有验证码登录（手机号带国家区号，发 E.164；或邮箱），首次登录自动注册；请求都经过桌面版的 `pkg/account`（同一个 `session.json`、白名单和 CSRF）。选中玩法 0.8 秒后记一次浏览（`POST /api/engagement/{kind}/{slug}/view`），刷入玩法成功且已登录时记安装历史。
 - 界面和安卓一致：设备 / 玩法 / 工具 / 我的四个标签，设置在“我的”右半边。需要蓝牙或 NFC 的功能显示为“需要蓝牙”，不能点。
 
-### Git
+### 开发、Git 与发布流程（Issue-First）
 
-- Conventional Commits（`feat:`、`fix:`、`docs:`、`chore:`…）。只有用户要求时才提交、推送或发版。
-- 仓库是公开的，不要提交 `dist/`、`.runtime/`、备份文件、本机路径或个人信息。
+所有新功能、Bug 修复与文档改动统一遵守以下流程（与官网及其他客户端仓库一致）：
+
+1. **先建 Issue 再开发**：
+   - 开始前先搜索现有未关闭 Issue（`gh issue list`），已有对应 Issue 则认领分配给自己。
+   - 没有则先新建 GitHub Issue，写明问题背景、目标与验收标准并分配给自己，确认范围清晰无冲突后再动代码。
+2. **从最新 `origin/main` 建短分支**：
+   - `main` 是唯一长期分支，必须随时保持可发布状态；**严禁直接推送 `main`**。
+   - 分支命名采用 `<type>/<issue>-<short-description>`（例如 `feat/24-sync-core`、`fix/23-restore-cn`）。
+3. **提交、验证与发起 PR**：
+   - 提交信息用 Conventional Commits（`feat:`、`fix:`、`docs:`、`chore:`…）。
+   - 发起合入 `main` 的 PR 前运行测试与双架构 `vet`，在 PR 中写清变更与验证结果并关联 Issue（`Closes #<issue>`）。
+   - 合并一律采用 **squash-merge** 并删除分支（`gh pr merge --squash --delete-branch`）。
+4. **发版与安全红线**：
+   - 只有经用户明确授权、且代码已评审合入 `main` 后才打版本 Tag（`vX.Y.Z`）并发布。
+   - 仓库是公开的，不要提交 `dist/`、`.runtime/`、备份文件、本机路径或个人信息。
 
 ## 还没验证的部分
 
